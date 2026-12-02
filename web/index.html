@@ -307,14 +307,14 @@
     const DEFAULT_LIFF_ID = "2012912092-a6yVWw6O";
 
     let currentStatus = {
-      soil_moisture: 50,
-      temperature: 26.5,
-      air_humidity: 60,
-      light_level: "正常日照",
+      soil_moisture: null,
+      temperature: null,
+      air_humidity: null,
+      light_level: "等待硬體連線",
       water_ok: true,
-      system_status: "正常運作中",
+      system_status: "等待硬體連線",
       force_pump: false,
-      updated_at: "--:--:--"
+      updated_at: "尚未連線"
     };
 
     let historyData = [];
@@ -379,11 +379,16 @@
     }
 
     function updateSensorCards(s) {
-      const soil = Number(s.soil_moisture) || 0;
-      document.getElementById("soilMoistureVal").textContent = soil.toFixed(0);
-      document.getElementById("soilMoistureBar").style.width = `${Math.min(100, Math.max(0, soil))}%`;
+      const hasSoil = s.soil_moisture !== null && s.soil_moisture !== undefined;
+      const soil = hasSoil ? Number(s.soil_moisture) : 0;
+      document.getElementById("soilMoistureVal").textContent = hasSoil ? soil.toFixed(0) : "--";
+      document.getElementById("soilMoistureBar").style.width = hasSoil ? `${Math.min(100, Math.max(0, soil))}%` : "0%";
       const soilTag = document.getElementById("soilMoistureTag");
-      if (soil < 35) {
+      if (!hasSoil) {
+        document.getElementById("soilMoistureBar").className = "h-full bg-gray-300 rounded-full transition-all duration-500";
+        soilTag.className = "text-[11px] font-semibold text-gray-500 bg-gray-100 px-2 py-0.5 rounded-md";
+        soilTag.textContent = "等待連線";
+      } else if (soil < 35) {
         document.getElementById("soilMoistureBar").className = "h-full bg-rose-500 rounded-full transition-all duration-500";
         soilTag.className = "text-[11px] font-semibold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-md";
         soilTag.textContent = "乾燥警戒";
@@ -393,17 +398,19 @@
         soilTag.textContent = soil <= 75 ? "適中" : "充沛";
       }
 
-      const temp = Number(s.temperature) || 0;
-      document.getElementById("temperatureVal").textContent = temp.toFixed(1);
-      document.getElementById("temperatureBar").style.width = `${Math.min(100, Math.max(0, (temp / 45) * 100))}%`;
-      document.getElementById("temperatureTag").textContent = temp > 32 ? "高溫避險" : "適宜";
+      const hasTemp = s.temperature !== null && s.temperature !== undefined;
+      const temp = hasTemp ? Number(s.temperature) : 0;
+      document.getElementById("temperatureVal").textContent = hasTemp ? temp.toFixed(1) : "--";
+      document.getElementById("temperatureBar").style.width = hasTemp ? `${Math.min(100, Math.max(0, (temp / 45) * 100))}%` : "0%";
+      document.getElementById("temperatureTag").textContent = !hasTemp ? "等待連線" : temp > 32 ? "高溫避險" : "適宜";
 
-      const humi = Number(s.air_humidity) || 0;
-      document.getElementById("humidityVal").textContent = humi.toFixed(0);
-      document.getElementById("humidityBar").style.width = `${Math.min(100, Math.max(0, humi))}%`;
-      document.getElementById("humidityTag").textContent = humi < 40 ? "偏乾" : humi <= 75 ? "舒適" : "偏高";
+      const hasHumi = s.air_humidity !== null && s.air_humidity !== undefined;
+      const humi = hasHumi ? Number(s.air_humidity) : 0;
+      document.getElementById("humidityVal").textContent = hasHumi ? humi.toFixed(0) : "--";
+      document.getElementById("humidityBar").style.width = hasHumi ? `${Math.min(100, Math.max(0, humi))}%` : "0%";
+      document.getElementById("humidityTag").textContent = !hasHumi ? "等待連線" : humi < 40 ? "偏乾" : humi <= 75 ? "舒適" : "偏高";
 
-      document.getElementById("lightLevelVal").textContent = s.light_level || "正常日照";
+      document.getElementById("lightLevelVal").textContent = s.light_level || "--";
       const wt = document.getElementById("waterOkTag");
       wt.className = s.water_ok === false
         ? "text-[11px] font-semibold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-md w-fit"
@@ -422,15 +429,22 @@
         ? "px-2.5 py-0.5 rounded-lg bg-sky-50 text-sky-700 text-xs font-semibold"
         : "px-2.5 py-0.5 rounded-lg bg-gray-100 text-gray-600 text-xs font-semibold";
 
+      const hasSoil = s.soil_moisture !== null && s.soil_moisture !== undefined;
+      const hasTemp = s.temperature !== null && s.temperature !== undefined;
+
       if (s.water_ok === false) {
         face.textContent = "( X _ X )"; face.className = "text-2xl font-bold tracking-widest text-rose-400";
         name.textContent = "缺水鎖死"; name.className = "text-xs font-semibold text-rose-300 mt-1.5 font-sans";
         guard.textContent = "缺水鎖死"; guard.className = "font-semibold text-rose-600";
-      } else if (s.temperature > 32) {
+      } else if (!hasSoil && !hasTemp) {
+        face.textContent = "( - _ - )"; face.className = "text-2xl font-bold tracking-widest text-gray-400";
+        name.textContent = s.system_status || "等待硬體連線"; name.className = "text-xs font-semibold text-gray-300 mt-1.5 font-sans";
+        guard.textContent = "待命"; guard.className = "font-semibold text-gray-500";
+      } else if (hasTemp && s.temperature > 32) {
         face.textContent = "( ;' 0 ')"; face.className = "text-2xl font-bold tracking-widest text-amber-400";
         name.textContent = "高溫流汗"; name.className = "text-xs font-semibold text-amber-300 mt-1.5 font-sans";
         guard.textContent = "高溫避險"; guard.className = "font-semibold text-amber-600";
-      } else if (s.soil_moisture < 35) {
+      } else if (hasSoil && s.soil_moisture < 35) {
         face.textContent = "( > _ < )"; face.className = "text-2xl font-bold tracking-widest text-sky-400";
         name.textContent = "口渴哭泣"; name.className = "text-xs font-semibold text-sky-300 mt-1.5 font-sans";
         guard.textContent = "需補水"; guard.className = "font-semibold text-sky-600";

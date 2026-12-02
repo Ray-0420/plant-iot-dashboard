@@ -26,6 +26,10 @@ const char* WIFI_SSID = "你的WiFi名稱";
 const char* WIFI_PASS = "你的WiFi密碼";
 const char* TELEMETRY_URL = "https://plant-iot-api.bqcgnbp9m4.workers.dev/api/telemetry";
 
+// false = 尚未接感測器（純主控連線 ＋ 手機按指令亮藍燈測試，不上報假數據）
+// true  = 已接上感測器（開始讀取真實土壤/溫濕度/水位/光照）
+#define HAS_SENSORS false
+
 // ==================== 2. 腳位定義 ====================
 #define PIN_STATUS_LED  2    // ESP32 板載藍燈
 #define PIN_SOIL_ADC    34   // 電容式土壤濕度
@@ -132,31 +136,45 @@ void loop() {
   if (now - lastSyncTime < SYNC_INTERVAL_MS) return;
   lastSyncTime = now;
 
-  // 讀取真實感測器數值
-  float soil = readSoilMoisture();
-  int waterAdc = analogRead(PIN_WATER_ADC);
-  bool waterOk = (waterAdc >= WATER_LOW_ADC);
-  float temp = dht.readTemperature();
-  float humi = dht.readHumidity();
-  if (isnan(temp)) temp = 0.0;
-  if (isnan(humi)) humi = 0.0;
-  String lightLevel = readLightLevel();
+  StaticJsonDocument<256> doc;
+  bool waterOk = true;
 
-  Serial.printf("[感測] 土壤:%.1f%% 水位ADC:%d(%s) 氣溫:%.1fC 濕度:%.1f%% 光照:%s\n",
-                soil, waterAdc, waterOk ? "正常" : "缺水", temp, humi, lightLevel.c_str());
+  if (!HAS_SENSORS) {
+    // 尚未接感測器：不讀浮動雜訊也不傳假數據，僅回報 ESP32 在線並領取手機指令
+    doc["no_sensors"] = true;
+    Serial.println("[純主控測試] ESP32 已連線，等待手機指令...");
+  } else {
+    float soil = readSoilMoisture();
+    int waterAdc = analogRead(PIN_WATER_ADC);
+    waterOk = (waterAdc >= WATER_LOW_ADC);
+    float temp = dht.readTemperature();
+    float humi = dht.readHumidity();
+    if (isnan(temp)) temp = 0.0;
+    if (isnan(humi)) humi = 0.0;
+    String lightLevel = readLightLevel();
 
-  String sysStatus = "正常運作中";
-  if (!waterOk) {
-    sysStatus = "儲水箱缺水鎖死";
-    digitalWrite(PIN_PUMP_RELAY, LOW);
-  } else if (temp > TEMP_GUARD_C) {
-    sysStatus = "高溫避險暫緩";
-  } else if (soil < SOIL_AUTO_THRESHOLD) {
-    sysStatus = "自動滴灌補水";
-    runPumpAndLed3Seconds();
+    Serial.printf("[感測] 土壤:%.1f%% 水位ADC:%d(%s) 氣溫:%.1fC 濕度:%.1f%% 光照:%s\n",
+                  soil, waterAdc, waterOk ? "正常" : "缺水", temp, humi, lightLevel.c_str());
+
+    String sysStatus = "正常運作中";
+    if (!waterOk) {
+      sysStatus = "儲水箱缺水鎖死";
+      digitalWrite(PIN_PUMP_RELAY, LOW);
+    } else if (temp > TEMP_GUARD_C) {
+      sysStatus = "高溫避險暫緩";
+    } else if (soil < SOIL_AUTO_THRESHOLD) {
+      sysStatus = "自動滴灌補水";
+      runPumpAndLed3Seconds();
+    }
+
+    drawOled(soil, temp, waterOk, sysStatus);
+    doc["soil_moisture"] = round(soil * 10) / 10.0;
+    doc["temperature"] = round(temp * 10) / 10.0;
+    doc["air_humidity"] = round(humi * 10) / 10.0;
+    doc["light_level"] = lightLevel;
+    doc["water_ok"] = waterOk;
+    doc["system_status"] = sysStatus;
   }
-
-  drawOled(soil, temp, waterOk, sysStatus);
 
   if (WiFi.status() == WL_CONNECTED) {
     WiFiClientSecure client;
@@ -165,14 +183,6 @@ void loop() {
 
     if (http.begin(client, TELEMETRY_URL)) {
       http.addHeader("Content-Type", "application/json");
-      StaticJsonDocument<256> doc;
-      doc["soil_moisture"] = round(soil * 10) / 10.0;
-      doc["temperature"] = round(temp * 10) / 10.0;
-      doc["air_humidity"] = round(humi * 10) / 10.0;
-      doc["light_level"] = lightLevel;
-      doc["water_ok"] = waterOk;
-      doc["system_status"] = sysStatus;
-
       String payload;
       serializeJson(doc, payload);
       int code = http.POST(payload);
@@ -182,7 +192,7 @@ void loop() {
         if (!deserializeJson(resDoc, http.getString())) {
           bool forcePump = resDoc["force_pump"] | false;
           if (forcePump && waterOk) {
-            runPumpAndLed3Seconds(); // 💡 收到雲端指令 -> GPIO 2 亮燈 3 秒
+            runPumpAndLed3Seconds(); // 💡 收到手機指令 -> GPIO 2 亮燈 3 秒
 
             // 回報執行完畢，清除 force_pump 旗標
             HTTPClient ackHttp;

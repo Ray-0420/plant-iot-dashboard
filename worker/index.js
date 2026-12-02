@@ -49,7 +49,7 @@ async function ensureTables(db) {
     `),
     db.prepare(`
       INSERT OR IGNORE INTO status (id, soil_moisture, temperature, air_humidity, light_level, water_ok, system_status, force_pump, last_water_alert, updated_at)
-      VALUES (1, 50, 26.5, 60, '等待硬體連線', 1, '待機中', 0, 0, '尚未連線')
+      VALUES (1, NULL, NULL, NULL, '等待硬體連線', 1, '等待硬體連線', 0, 0, '尚未連線')
     `),
     db.prepare(`
       CREATE TABLE IF NOT EXISTS history (
@@ -95,21 +95,29 @@ async function pushLine(token, userId, messages) {
   });
 }
 
-// 產生 LINE 狀態 Flex Message 卡片 (含土壤濕度進度條)
+// 產生 LINE 狀態 Flex Message 卡片 (含土壤濕度進度條，未連線顯示 --)
 function buildStatusFlex(s) {
   const waterOk = Boolean(s.water_ok);
-  const soil = Math.min(100, Math.max(0, Math.round(Number(s.soil_moisture) || 0)));
-  const statusColor = !waterOk ? "#E11D48" : s.temperature > 32 ? "#D97706" : "#059669";
+  const hasSoil = s.soil_moisture !== null && s.soil_moisture !== undefined;
+  const hasTemp = s.temperature !== null && s.temperature !== undefined;
+  const hasHumi = s.air_humidity !== null && s.air_humidity !== undefined;
+
+  const soil = hasSoil ? Math.min(100, Math.max(0, Math.round(Number(s.soil_moisture)))) : 0;
+  const soilText = hasSoil ? `${soil}%` : "--";
+  const tempText = hasTemp ? `${s.temperature}°C` : "--";
+  const humiText = hasHumi ? `${s.air_humidity}%` : "--";
+
+  const statusColor = !waterOk ? "#E11D48" : (hasTemp && s.temperature > 32) ? "#D97706" : "#059669";
   const statusLabel = !waterOk
     ? "⚠️ 儲水箱缺水鎖死"
-    : s.temperature > 32
+    : (hasTemp && s.temperature > 32)
     ? "☀️ 高溫避險暫緩"
-    : s.system_status || "✅ 正常運作中";
-  const soilBarColor = soil < 35 ? "#E11D48" : soil <= 75 ? "#10B981" : "#0EA5E9";
+    : s.system_status || "等待硬體連線";
+  const soilBarColor = !hasSoil ? "#D1D5DB" : soil < 35 ? "#E11D48" : soil <= 75 ? "#10B981" : "#0EA5E9";
 
   return {
     type: "flex",
-    altText: `智慧種植助手即時狀態：土壤 ${soil}% / 氣溫 ${s.temperature}°C`,
+    altText: `智慧種植助手狀態：${statusLabel}`,
     contents: {
       type: "bubble",
       size: "mega",
@@ -168,7 +176,7 @@ function buildStatusFlex(s) {
                 layout: "horizontal",
                 contents: [
                   { type: "text", text: "💧 土壤含水率", size: "sm", color: "#6B7280", flex: 1 },
-                  { type: "text", text: `${soil}%`, size: "md", weight: "bold", color: soilBarColor, align: "end" },
+                  { type: "text", text: soilText, size: "md", weight: "bold", color: soilBarColor, align: "end" },
                 ],
               },
               {
@@ -184,7 +192,7 @@ function buildStatusFlex(s) {
                     backgroundColor: soilBarColor,
                     height: "8px",
                     cornerRadius: "4px",
-                    width: `${Math.max(5, soil)}%`,
+                    width: `${hasSoil ? Math.max(5, soil) : 0}%`,
                     contents: [],
                   },
                 ],
@@ -197,7 +205,7 @@ function buildStatusFlex(s) {
             layout: "horizontal",
             contents: [
               { type: "text", text: "🌡️ 環境氣溫", size: "sm", color: "#6B7280", flex: 1 },
-              { type: "text", text: `${s.temperature}°C`, size: "sm", weight: "bold", color: "#111827", align: "end" },
+              { type: "text", text: tempText, size: "sm", weight: "bold", color: "#111827", align: "end" },
             ],
           },
           {
@@ -205,7 +213,7 @@ function buildStatusFlex(s) {
             layout: "horizontal",
             contents: [
               { type: "text", text: "🌫️ 空氣濕度", size: "sm", color: "#6B7280", flex: 1 },
-              { type: "text", text: `${s.air_humidity}%`, size: "sm", weight: "bold", color: "#111827", align: "end" },
+              { type: "text", text: humiText, size: "sm", weight: "bold", color: "#111827", align: "end" },
             ],
           },
           {
@@ -357,22 +365,54 @@ export default {
       return jsonResponse({ status: "ok", message: "已排程澆水指令，等待 ESP32 執行" });
     }
 
-    // 4. POST /api/telemetry (ESP32 上報感測數據並領取 force_pump 指令)
+    // 重置資料庫為未連線空狀態
+    if (path === "/api/reset" && request.method === "POST") {
+      await env.DB.batch([
+        env.DB.prepare(`
+          UPDATE status
+          SET soil_moisture = NULL, temperature = NULL, air_humidity = NULL,
+              light_level = '等待硬體連線', water_ok = 1, system_status = '等待硬體連線',
+              force_pump = 0, last_water_alert = 0, updated_at = '尚未連線'
+          WHERE id = 1
+        `),
+        env.DB.prepare("DELETE FROM history"),
+      ]);
+      return jsonResponse({ status: "ok", message: "已清空為等待硬體連線狀態" });
+    }
+
+    // 4. POST /api/telemetry (ESP32 上報感測數據或純主控心跳，並領取 force_pump 指令)
     if (path === "/api/telemetry" && request.method === "POST") {
-      const body = await request.json();
+      const body = await request.json().catch(() => ({}));
       const nowStr = getTaiwanTimeStr();
       const nowSec = Math.floor(Date.now() / 1000);
-
-      const soil = Number(body.soil_moisture ?? 50);
-      const temp = Number(body.temperature ?? 26.5);
-      const humi = Number(body.air_humidity ?? 60);
-      const light = body.light_level || "正常日照";
-      const waterOk = body.water_ok === false ? 0 : 1;
-      const sysStatus = body.system_status || (waterOk ? (temp > 32 ? "高溫避險暫緩" : "正常運作中") : "儲水箱缺水鎖死");
-      const pumpDone = body.pump_done === true; // ESP32 執行完畢後回報 true 以重置旗標
+      const pumpDone = body.pump_done === true;
 
       const current = await env.DB.prepare("SELECT force_pump, last_water_alert FROM status WHERE id = 1").first();
       const nextForcePump = pumpDone ? 0 : current.force_pump;
+
+      // 純主控測試模式 (ESP32 尚未接感測器)：不寫入假數據，只更新連線狀態與回傳指令
+      if (body.no_sensors === true) {
+        await env.DB.prepare(`
+          UPDATE status
+          SET soil_moisture = NULL, temperature = NULL, air_humidity = NULL,
+              light_level = '純主控測試', water_ok = 1, system_status = 'ESP32 已連線 (測試中)',
+              force_pump = ?, updated_at = ?
+          WHERE id = 1
+        `).bind(nextForcePump, nowStr).run();
+
+        return jsonResponse({
+          status: "ok",
+          force_pump: Boolean(nextForcePump),
+          water_ok: true,
+        });
+      }
+
+      const soil = body.soil_moisture !== undefined && body.soil_moisture !== null ? Number(body.soil_moisture) : null;
+      const temp = body.temperature !== undefined && body.temperature !== null ? Number(body.temperature) : null;
+      const humi = body.air_humidity !== undefined && body.air_humidity !== null ? Number(body.air_humidity) : null;
+      const light = body.light_level || "正常日照";
+      const waterOk = body.water_ok === false ? 0 : 1;
+      const sysStatus = body.system_status || (waterOk ? (temp !== null && temp > 32 ? "高溫避險暫緩" : "正常運作中") : "儲水箱缺水鎖死");
 
       // 若水箱缺水且距離上次推播超過 2 小時 (7200 秒)，主動發送 LINE 警報
       let nextAlertTs = current.last_water_alert || 0;
@@ -383,7 +423,7 @@ export default {
           await pushLine(env.LINE_CHANNEL_ACCESS_TOKEN, targetUser, [
             {
               type: "text",
-              text: `🚨【智慧水箱緊急警報】\n儲水箱已見底缺水！為防止水泵乾燒，馬達已強制鎖死。\n\n💧 目前土壤濕度：${soil}%\n🌡️ 環境氣溫：${temp}°C\n📊 開啟儀表板：${LIFF_URL}`,
+              text: `🚨【智慧水箱緊急警報】\n儲水箱已見底缺水！為防止水泵乾燒，馬達已強制鎖死。\n\n💧 目前土壤濕度：${soil ?? "--"}%\n🌡️ 環境氣溫：${temp ?? "--"}°C\n📊 開啟儀表板：${LIFF_URL}`,
             },
           ]);
           nextAlertTs = nowSec;
@@ -397,10 +437,11 @@ export default {
         WHERE id = 1
       `).bind(soil, temp, humi, light, waterOk, sysStatus, nextForcePump, nextAlertTs, nowStr).run();
 
-      // 寫入歷史紀錄 (保留最近 100 筆)
-      await env.DB.prepare(
-        "INSERT INTO history (soil_moisture, temperature, air_humidity, created_at) VALUES (?, ?, ?, ?)"
-      ).bind(soil, temp, humi, nowStr).run();
+      if (soil !== null && temp !== null && humi !== null) {
+        await env.DB.prepare(
+          "INSERT INTO history (soil_moisture, temperature, air_humidity, created_at) VALUES (?, ?, ?, ?)"
+        ).bind(soil, temp, humi, nowStr).run();
+      }
 
       return jsonResponse({
         status: "ok",
