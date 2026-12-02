@@ -12,6 +12,7 @@
  */
 
 #include <WiFi.h>
+#include <WiFiManager.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include <ArduinoJson.h>
@@ -20,10 +21,7 @@
 #include <Adafruit_SSD1306.h>
 #include <DHT.h>
 
-// ==================== 1. Wi-Fi 與雲端 API 設定 ====================
-// 注意：ESP32 僅支援 2.4GHz Wi-Fi
-const char* WIFI_SSID = "你的WiFi名稱";
-const char* WIFI_PASS = "你的WiFi密碼";
+// ==================== 1. 雲端 API 與模式設定 ====================
 const char* TELEMETRY_URL = "https://plant-iot-api.bqcgnbp9m4.workers.dev/api/telemetry";
 
 // false = 尚未接感測器（純主控連線 ＋ 手機按指令亮藍燈測試，不上報假數據）
@@ -121,12 +119,16 @@ void setup() {
     Serial.println("⚠️ 未偵測到 OLED 螢幕");
   }
 
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
-  Serial.print("連線 WiFi 中");
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(400);
-    Serial.print(".");
+  // 自動偵測已儲存的 Wi-Fi；若找不到則開啟熱點 "SmartTank-Setup" 供手機配網
+  WiFiManager wm;
+  wm.setConfigPortalTimeout(180);
+  Serial.println("連線 WiFi 中（若無設定將開啟 SmartTank-Setup 熱點）...");
+  if (!wm.autoConnect("SmartTank-Setup")) {
+    Serial.println("⚠️ 配網逾時，重新啟動 ESP32...");
+    delay(2000);
+    ESP.restart();
   }
+
   Serial.println("\n✅ WiFi 已連線 IP: " + WiFi.localIP().toString());
   blinkLed(3, 150);
 }
