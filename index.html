@@ -533,29 +533,9 @@
         const res = await fetch(`${API_BASE}/api/history`);
         if (!res.ok) throw new Error(res.status);
         const data = await res.json();
-        historyData = Array.isArray(data) && data.length > 0 ? data : generateFallbackHistory(currentStatus);
+        historyData = Array.isArray(data) ? data : [];
         updateChartDisplay();
-      } catch (_) {
-        if (historyData.length === 0) {
-          historyData = generateFallbackHistory(currentStatus);
-          updateChartDisplay();
-        }
-      }
-    }
-
-    function generateFallbackHistory(base) {
-      const list = [];
-      const now = Date.now();
-      for (let i = 10; i >= 0; i--) {
-        const t = new Date(now - i * 60000);
-        list.push({
-          created_at: `${t.getHours().toString().padStart(2, '0')}:${t.getMinutes().toString().padStart(2, '0')}`,
-          soil_moisture: Number(((base.soil_moisture || 50) + Math.sin(i * 0.6) * 2).toFixed(1)),
-          temperature: Number(((base.temperature || 26.5) + Math.cos(i * 0.5) * 0.5).toFixed(1)),
-          air_humidity: Number(((base.air_humidity || 60) + Math.sin(i * 0.4) * 1.5).toFixed(1))
-        });
-      }
-      return list;
+      } catch (_) {}
     }
 
     function initChart() {
