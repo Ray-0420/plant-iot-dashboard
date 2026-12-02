@@ -95,19 +95,21 @@ async function pushLine(token, userId, messages) {
   });
 }
 
-// 產生 LINE 狀態 Flex Message 卡片
+// 產生 LINE 狀態 Flex Message 卡片 (含土壤濕度進度條)
 function buildStatusFlex(s) {
   const waterOk = Boolean(s.water_ok);
+  const soil = Math.min(100, Math.max(0, Math.round(Number(s.soil_moisture) || 0)));
   const statusColor = !waterOk ? "#E11D48" : s.temperature > 32 ? "#D97706" : "#059669";
   const statusLabel = !waterOk
-    ? "儲水箱缺水鎖死"
+    ? "⚠️ 儲水箱缺水鎖死"
     : s.temperature > 32
-    ? "高溫避險暫緩"
-    : s.system_status || "正常運作中";
+    ? "☀️ 高溫避險暫緩"
+    : s.system_status || "✅ 正常運作中";
+  const soilBarColor = soil < 35 ? "#E11D48" : soil <= 75 ? "#10B981" : "#0EA5E9";
 
   return {
     type: "flex",
-    altText: `智慧種植助手即時狀態：土壤 ${s.soil_moisture}% / 氣溫 ${s.temperature}°C`,
+    altText: `智慧種植助手即時狀態：土壤 ${soil}% / 氣溫 ${s.temperature}°C`,
     contents: {
       type: "bubble",
       size: "mega",
@@ -115,13 +117,30 @@ function buildStatusFlex(s) {
         type: "box",
         layout: "vertical",
         backgroundColor: "#F4F6F8",
+        paddingAll: "16px",
         contents: [
           {
-            type: "text",
-            text: "🌱 智慧種植助手",
-            weight: "bold",
-            size: "lg",
-            color: "#111827",
+            type: "box",
+            layout: "horizontal",
+            contents: [
+              {
+                type: "text",
+                text: "🌱 智慧種植助手",
+                weight: "bold",
+                size: "lg",
+                color: "#111827",
+                flex: 1,
+              },
+              {
+                type: "text",
+                text: "太陽能 5.0V",
+                size: "xxs",
+                color: "#D97706",
+                weight: "bold",
+                align: "end",
+                gravity: "center",
+              },
+            ],
           },
           {
             type: "text",
@@ -136,16 +155,43 @@ function buildStatusFlex(s) {
       body: {
         type: "box",
         layout: "vertical",
-        spacing: "sm",
+        spacing: "md",
+        paddingAll: "16px",
         contents: [
           {
             type: "box",
-            layout: "horizontal",
+            layout: "vertical",
+            spacing: "xs",
             contents: [
-              { type: "text", text: "💧 土壤含水率", size: "sm", color: "#6B7280", flex: 1 },
-              { type: "text", text: `${s.soil_moisture}%`, size: "sm", weight: "bold", color: "#111827", align: "end" },
+              {
+                type: "box",
+                layout: "horizontal",
+                contents: [
+                  { type: "text", text: "💧 土壤含水率", size: "sm", color: "#6B7280", flex: 1 },
+                  { type: "text", text: `${soil}%`, size: "md", weight: "bold", color: soilBarColor, align: "end" },
+                ],
+              },
+              {
+                type: "box",
+                layout: "vertical",
+                backgroundColor: "#E5E7EB",
+                height: "8px",
+                cornerRadius: "4px",
+                contents: [
+                  {
+                    type: "box",
+                    layout: "vertical",
+                    backgroundColor: soilBarColor,
+                    height: "8px",
+                    cornerRadius: "4px",
+                    width: `${Math.max(5, soil)}%`,
+                    contents: [],
+                  },
+                ],
+              },
             ],
           },
+          { type: "separator", color: "#F3F4F6" },
           {
             type: "box",
             layout: "horizontal",
@@ -190,7 +236,7 @@ function buildStatusFlex(s) {
             text: `更新時間：${s.updated_at}`,
             size: "xxs",
             color: "#9CA3AF",
-            margin: "md",
+            margin: "sm",
           },
         ],
       },
@@ -198,13 +244,14 @@ function buildStatusFlex(s) {
         type: "box",
         layout: "horizontal",
         spacing: "sm",
+        paddingAll: "12px",
         contents: [
           {
             type: "button",
             style: "primary",
-            color: "#059669",
+            color: waterOk ? "#059669" : "#9CA3AF",
             height: "sm",
-            action: { type: "message", label: "🌱 強制澆水", text: "澆水" },
+            action: { type: "message", label: waterOk ? "🌱 強制澆水" : "⛔ 缺水鎖死", text: "澆水" },
           },
           {
             type: "button",
@@ -214,6 +261,23 @@ function buildStatusFlex(s) {
           },
         ],
       },
+    },
+  };
+}
+
+// 產生 AI 顧問快捷選單 (Quick Reply)
+function buildAiPromptMessage() {
+  return {
+    type: "text",
+    text: "🤖【AI 園藝顧問已就緒】\n請直接輸入植物名稱或問題（例如：「薄荷葉子黃了怎麼辦」），或點擊下方常見植物快速診斷：",
+    quickReply: {
+      items: [
+        { type: "action", action: { type: "message", label: "🌿 薄荷", text: "薄荷" } },
+        { type: "action", action: { type: "message", label: "🪴 多肉植物", text: "多肉植物" } },
+        { type: "action", action: { type: "message", label: "🍃 迷迭香", text: "迷迭香" } },
+        { type: "action", action: { type: "message", label: "🌱 龜背芋", text: "龜背芋" } },
+        { type: "action", action: { type: "message", label: "📊 看即時狀態", text: "狀態" } },
+      ],
     },
   };
 }
@@ -376,6 +440,8 @@ export default {
                 { type: "text", text: "💧 已收到澆水指令！已排程 ESP32 進行 3 秒定量滴灌。" },
               ]);
             }
+          } else if (["AI顧問", "AI 顧問", "顧問", "ai"].includes(text)) {
+            await replyLine(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, [buildAiPromptMessage()]);
           } else if (["說明", "幫助", "help", "功能"].includes(text.toLowerCase())) {
             await replyLine(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, [
               {
