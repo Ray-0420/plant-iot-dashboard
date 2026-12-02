@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="zh-TW" class="dark">
+<html lang="zh-TW">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>太陽能 AIoT 自動滴灌與遠端監控儀表板</title>
-  <meta name="description" content="基於 ESP32 與 Cloudflare Workers 的太陽能 AIoT 自動滴灌、雙重避險防護與遠端監控系統">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>智慧種植助手 · 太陽能 AIoT 滴灌</title>
+  <meta name="description" content="太陽能 AIoT 自動滴灌與遠端監控智慧家電控制面板">
 
   <!-- Favicon -->
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌱</text></svg>">
@@ -12,927 +12,491 @@
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=Noto+Sans+TC:wght@300;400;500;600;700;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
 
   <!-- Font Awesome 6 -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 
-  <!-- Tailwind CSS CDN with Custom Configurations -->
+  <!-- LINE LIFF SDK -->
+  <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+
+  <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
-      darkMode: 'class',
       theme: {
         extend: {
           fontFamily: {
-            sans: ['"Outfit"', '"Noto Sans TC"', 'sans-serif'],
+            sans: ['"Inter"', '"Noto Sans TC"', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
             mono: ['"JetBrains Mono"', 'monospace'],
           },
           colors: {
-            brand: {
-              dark: '#080d1a',
-              card: '#0f172a',
-              border: '#1e293b',
-              emerald: '#10b981',
-              emeraldGlow: '#059669',
-              amber: '#f59e0b',
-              amberGlow: '#d97706',
-              cyan: '#06b6d4',
-              rose: '#f43f5e',
-            }
+            surface: '#F4F6F8',
+            card: '#FFFFFF',
+            ink: '#111827',
+            muted: '#6B7280',
+            accent: '#10B981',
           },
-          animation: {
-            'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
-            'float': 'float 3s ease-in-out infinite',
-            'glow': 'glow 2s ease-in-out infinite alternate',
-            'spin-slow': 'spin 8s linear infinite',
-          },
-          keyframes: {
-            float: {
-              '0%, 100%': { transform: 'translateY(0)' },
-              '50%': { transform: 'translateY(-6px)' },
-            },
-            glow: {
-              '0%': { filter: 'drop-shadow(0 0 4px rgba(16, 185, 129, 0.4))' },
-              '100%': { filter: 'drop-shadow(0 0 16px rgba(16, 185, 129, 0.8))' },
-            }
+          boxShadow: {
+            'soft': '0 2px 12px rgba(15, 23, 42, 0.04)',
+            'card': '0 4px 20px rgba(15, 23, 42, 0.05)',
           }
         }
       }
     }
   </script>
 
-  <!-- Chart.js CDN -->
+  <!-- Chart.js -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <!-- Canvas Confetti -->
-  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
 
   <style>
-    /* Custom Scrollbar */
-    ::-webkit-scrollbar { width: 6px; height: 6px; }
-    ::-webkit-scrollbar-track { background: #0b1120; }
-    ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 999px; }
-    ::-webkit-scrollbar-thumb:hover { background: #334155; }
-
-    /* Glassmorphism Styles */
-    .glass-card {
-      background: rgba(15, 23, 42, 0.78);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5);
-    }
-    .glass-card:hover {
-      border-color: rgba(16, 185, 129, 0.25);
+    body {
+      background-color: #F4F6F8;
+      color: #111827;
+      -webkit-tap-highlight-color: transparent;
     }
 
-    /* OLED Screen Simulation */
-    .oled-screen {
-      background-color: #030806;
-      border: 3px solid #13241b;
-      box-shadow: inset 0 0 25px rgba(16, 185, 129, 0.15), 0 8px 24px rgba(0, 0, 0, 0.6);
+    .smart-card {
+      background: #FFFFFF;
+      border: 1px solid #E5E7EB;
+      border-radius: 20px;
+      box-shadow: 0 2px 12px rgba(15, 23, 42, 0.04);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .oled-mini {
+      background: #111827;
+      color: #34D399;
+      border-radius: 16px;
       font-family: 'JetBrains Mono', monospace;
     }
-    .oled-glow {
-      text-shadow: 0 0 8px rgba(52, 211, 153, 0.7);
-    }
 
-    /* Range & Progress Gradient */
-    .progress-glow {
-      box-shadow: 0 0 12px currentColor;
-    }
-
-    /* Water Wave Animation */
-    @keyframes waveMove {
-      0% { transform: translateX(0) translateZ(0) scaleY(1); }
-      50% { transform: translateX(-25%) translateZ(0) scaleY(0.9); }
-      100% { transform: translateX(-50%) translateZ(0) scaleY(1); }
-    }
-    .wave-effect {
-      animation: waveMove 4s ease-in-out infinite;
-    }
+    /* Hide scrollbar for clean mobile tabs */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
   </style>
 </head>
-<body class="bg-[#070b14] text-slate-100 min-h-screen font-sans selection:bg-emerald-500 selection:text-white antialiased relative overflow-x-hidden">
+<body class="font-sans antialiased pb-10">
 
-  <!-- Radial Background Lighting Orbs -->
-  <div class="fixed top-0 left-1/4 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none -z-10"></div>
-  <div class="fixed bottom-1/4 right-10 w-96 h-96 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none -z-10"></div>
-  <div class="fixed top-1/2 right-1/3 w-80 h-80 bg-amber-500/10 rounded-full blur-3xl pointer-events-none -z-10"></div>
+  <div class="max-w-4xl mx-auto px-4 sm:px-6 pt-4 sm:pt-6 space-y-4">
 
-  <!-- App Wrapper -->
-  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 md:py-8 space-y-6">
-
-    <!-- ==================== 1. TOP HEADER / SYSTEM STATUS BAR ==================== -->
-    <header class="glass-card rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row items-center justify-between gap-4 transition-all">
-      <!-- Title & Branding -->
-      <div class="flex items-center gap-3.5 w-full lg:w-auto">
-        <div class="relative flex-shrink-0">
-          <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-400 via-teal-500 to-emerald-700 flex items-center justify-center shadow-lg shadow-emerald-500/25">
-            <i class="fa-solid fa-seedling text-white text-xl"></i>
-          </div>
-          <div class="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-amber-500 flex items-center justify-center border-2 border-[#0f172a] text-[10px] text-white shadow">
-            <i class="fa-solid fa-sun animate-spin-slow"></i>
-          </div>
-        </div>
-        <div>
-          <div class="flex items-center gap-2 flex-wrap">
-            <h1 class="text-xl sm:text-2xl font-black tracking-tight text-white flex items-center gap-2">
-              太陽能 AIoT 自動滴灌與遠端監控
-            </h1>
-            <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-              v2.5 Live
-            </span>
-          </div>
-          <p class="text-xs sm:text-sm text-slate-400 mt-0.5">
-            雙重避險防護 ✕ ESP32 微型氣象站 ✕ Cloudflare 邊緣聯網 ✕ AI 園藝顧問
-          </p>
-        </div>
-      </div>
-
-      <!-- Header Widgets: Solar, Status Light, Last Update, Refresh -->
-      <div class="flex flex-wrap items-center justify-start lg:justify-end gap-2.5 sm:gap-3 w-full lg:w-auto text-xs sm:text-sm">
-        
-        <!-- Solar Energy Badge -->
-        <div class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 font-medium shadow-sm">
-          <i class="fa-solid fa-solar-panel text-amber-400 animate-pulse"></i>
-          <span class="hidden sm:inline">太陽能供電</span>
-          <span class="font-bold font-mono">5.0V 綠能自給</span>
-        </div>
-
-        <!-- Dynamic System Status Indicator Light -->
-        <div id="statusBadge" class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 font-semibold shadow-sm transition-all duration-300">
-          <span class="relative flex h-2.5 w-2.5">
-            <span id="statusPulse" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-            <span id="statusDot" class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
-          </span>
-          <span id="statusText">系統正常運作中</span>
-        </div>
-
-        <!-- Last Updated Time -->
-        <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800/80 border border-slate-700/60 text-slate-300 font-mono text-xs">
-          <i class="fa-regular fa-clock text-slate-400"></i>
-          <span class="hidden md:inline text-slate-400">更新於:</span>
-          <span id="lastUpdatedTime">--:--:--</span>
-        </div>
-
-        <!-- Audio FX Toggle & Refresh Button -->
-        <div class="flex items-center gap-1.5">
-          <button id="soundToggleBtn" onclick="toggleSound()" class="p-2 sm:px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700/60 text-slate-300 hover:text-emerald-400 transition-all text-xs flex items-center gap-1" title="開關音效回饋">
-            <i id="soundIcon" class="fa-solid fa-volume-high text-emerald-400"></i>
-          </button>
-          <button id="manualRefreshBtn" onclick="refreshAll(true)" class="p-2 sm:px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 font-medium transition-all flex items-center gap-1.5 active:scale-95 text-xs" title="立即手動同步">
-            <i id="refreshIcon" class="fa-solid fa-rotate-right"></i>
-            <span class="hidden sm:inline">重新整理</span>
-          </button>
-        </div>
-
-      </div>
-    </header>
-
-    <!-- ==================== 2. WATER SHORTAGE ALERT BANNER ==================== -->
-    <div id="waterShortageBanner" class="hidden transition-all duration-500 transform">
-      <div class="rounded-2xl bg-gradient-to-r from-rose-950/90 via-red-900/80 to-rose-950/90 border-2 border-rose-500/60 p-4 sm:p-5 shadow-xl shadow-rose-950/50 flex flex-col sm:flex-row items-center justify-between gap-4">
-        <div class="flex items-center gap-3.5">
-          <div class="w-12 h-12 rounded-xl bg-rose-500/20 border border-rose-500/40 flex items-center justify-center flex-shrink-0 animate-bounce">
-            <i class="fa-solid fa-triangle-exclamation text-rose-400 text-2xl"></i>
-          </div>
-          <div>
-            <h3 class="text-base sm:text-lg font-bold text-rose-100 flex items-center gap-2">
-              🚨 儲水箱缺水緊急防護中！抽水馬達已自動鎖死
-            </h3>
-            <p class="text-xs sm:text-sm text-rose-300/90 mt-0.5">
-              水位感測器偵測到儲水見底。為避免水泵空轉乾燒損毀，遠端澆水與自動滴灌功能目前已強制中斷，請立即為水箱加水！
-            </p>
-          </div>
-        </div>
-        <div class="flex items-center gap-2.5 flex-shrink-0">
-          <span class="px-3 py-1.5 rounded-lg bg-rose-500/30 text-rose-200 font-mono text-xs font-bold border border-rose-400/30">
-            防乾燒機制生效中
-          </span>
-        </div>
-      </div>
-    </div>
-
-    <!-- ==================== 3. OLED ROBOT EMOTICON SCREEN & QUICK STATS ==================== -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      <!-- Cyber OLED Emoticon Screen (4 cols on lg) -->
-      <div class="lg:col-span-5 glass-card rounded-2xl p-5 flex flex-col justify-between">
-        <div class="flex items-center justify-between mb-3">
-          <div class="flex items-center gap-2">
-            <div class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></div>
-            <span class="text-xs font-mono font-bold tracking-wider text-emerald-400 uppercase">ESP32 實體 OLED 即時狀態</span>
-          </div>
-          <span class="text-[11px] font-mono text-slate-400">SSD1306 0.96" I2C</span>
-        </div>
-
-        <!-- Simulated OLED Display -->
-        <div class="oled-screen rounded-xl p-4 text-emerald-400 relative overflow-hidden my-auto border-emerald-900/60">
-          <!-- Scanline overlay effect -->
-          <div class="absolute inset-0 bg-gradient-to-b from-transparent via-emerald-400/[0.03] to-transparent pointer-events-none opacity-40"></div>
-          
-          <div class="flex justify-between items-center text-[11px] border-b border-emerald-900/80 pb-1.5 mb-3 text-emerald-500">
-            <span class="flex items-center gap-1"><i class="fa-solid fa-wifi text-[10px]"></i> AIoT-NODE_01</span>
-            <span id="oledClock" class="font-mono">--:--:--</span>
-          </div>
-
-          <div class="text-center py-2">
-            <div id="robotFace" class="text-4xl sm:text-5xl font-black font-mono tracking-widest oled-glow animate-float">
-              ( ^ ▽ ^ )
-            </div>
-            <div id="robotStateName" class="text-base font-bold mt-2 text-emerald-300 font-sans tracking-wide">
-              植物成長愉悅中
-            </div>
-          </div>
-
-          <div class="border-t border-emerald-900/80 pt-2 mt-2 text-[11px] text-emerald-400/90 text-center leading-relaxed">
-            <span id="robotDesc">存水充足，溫濕度適宜，光合作用進行中</span>
-          </div>
-        </div>
-
-        <!-- OLED Sub info bar -->
-        <div class="grid grid-cols-3 gap-2 mt-4 text-center text-xs">
-          <div class="bg-slate-900/80 p-2 rounded-xl border border-slate-800">
-            <div class="text-slate-400 text-[10px]">避險機制</div>
-            <div id="guardPill" class="text-emerald-400 font-bold mt-0.5">雙重防護</div>
-          </div>
-          <div class="bg-slate-900/80 p-2 rounded-xl border border-slate-800">
-            <div class="text-slate-400 text-[10px]">水泵狀態</div>
-            <div id="pumpStatePill" class="text-slate-300 font-bold mt-0.5">待命靜止</div>
-          </div>
-          <div class="bg-slate-900/80 p-2 rounded-xl border border-slate-800">
-            <div class="text-slate-400 text-[10px]">API 連線</div>
-            <div id="apiLatencyPill" class="text-emerald-400 font-bold font-mono mt-0.5">3s 輪詢中</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Remote Control Panel & Quick Action (7 cols on lg) -->
-      <div class="lg:col-span-7 glass-card rounded-2xl p-5 flex flex-col justify-between">
-        <div>
-          <div class="flex items-center justify-between mb-4">
-            <div class="flex items-center gap-2">
-              <i class="fa-solid fa-gamepad text-emerald-400 text-lg"></i>
-              <h2 class="text-lg font-bold text-white">遠端智慧控制面板</h2>
-            </div>
-            <span class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
-              即時雙向握手通訊
-            </span>
-          </div>
-
-          <p class="text-xs sm:text-sm text-slate-300 leading-relaxed mb-5">
-            點擊下方按鈕可透過 Cloudflare Workers 邊緣伺服器發送強制滴灌指令。ESP32 輪詢取得指令後將啟動繼電器驅動水泵進行 <strong class="text-emerald-400">3 秒定量微調滴灌</strong>，並在完成後自動重置旗標。
-          </p>
-
-          <!-- Main Pump Action Button -->
-          <div class="space-y-3">
-            <button id="pumpActionBtn" onclick="triggerManualPump()" class="w-full relative group overflow-hidden rounded-2xl p-4 sm:p-5 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-500 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold text-base sm:text-lg shadow-xl shadow-emerald-950/60 border border-emerald-400/40 transition-all duration-300 transform active:scale-[0.99] flex items-center justify-center gap-3">
-              <!-- Glow hover effect -->
-              <span class="absolute inset-0 w-full h-full bg-white/10 group-hover:bg-white/20 transition-all"></span>
-              
-              <span id="pumpBtnSpinner" class="hidden">
-                <i class="fa-solid fa-circle-notch fa-spin text-xl text-white"></i>
-              </span>
-              <span id="pumpBtnIcon">
-                <i class="fa-solid fa-faucet-drip text-xl group-hover:rotate-12 transition-transform"></i>
-              </span>
-              <span id="pumpBtnText" class="tracking-wide">🌱 手動一鍵強制澆水 (3秒微調滴灌)</span>
-            </button>
-
-            <!-- State feedback banner -->
-            <div id="pumpStatusFeedback" class="p-3 rounded-xl bg-slate-900/90 border border-slate-800 text-xs text-slate-300 flex items-center justify-between">
-              <span class="flex items-center gap-2">
-                <i class="fa-solid fa-circle-info text-cyan-400"></i>
-                <span id="pumpFeedbackText">系統就緒，點擊可立即發送澆水訊號</span>
-              </span>
-              <span id="pumpCountdown" class="font-mono text-emerald-400 font-bold"></span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Dual-Safeguard Highlights -->
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-5 pt-4 border-t border-slate-800/80 text-xs">
-          <div class="flex items-start gap-2 text-slate-400">
-            <i class="fa-solid fa-shield-halved text-emerald-400 mt-0.5"></i>
-            <div>
-              <strong class="text-slate-200 block">防乾燒保險</strong>
-              水位過低立即鎖死馬達
-            </div>
-          </div>
-          <div class="flex items-start gap-2 text-slate-400">
-            <i class="fa-solid fa-temperature-arrow-up text-amber-400 mt-0.5"></i>
-            <div>
-              <strong class="text-slate-200 block">高溫避險暫緩</strong>
-              超過 32°C 禁澆防悶根
-            </div>
-          </div>
-          <div class="flex items-start gap-2 text-slate-400">
-            <i class="fa-solid fa-leaf text-teal-400 mt-0.5"></i>
-            <div>
-              <strong class="text-slate-200 block">零碳排綠能</strong>
-              光伏自充電全天候運行
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- ==================== 4. FOUR REAL-TIME SENSOR METRIC CARDS ==================== -->
-    <section>
-      <div class="flex items-center justify-between mb-3 px-1">
-        <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-          <i class="fa-solid fa-chart-simple text-emerald-400"></i>
-          四大即時環境感測數據卡片
-        </h2>
-        <span class="text-xs text-slate-400 flex items-center gap-1">
-          <i class="fa-solid fa-bolt text-amber-400"></i> 每 3 秒自動更新
-        </span>
-      </div>
-
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-
-        <!-- Card 1: Soil Moisture (土壤含水率) -->
-        <div class="glass-card rounded-2xl p-5 flex flex-col justify-between relative overflow-hidden group">
-          <div class="absolute -right-6 -bottom-6 w-24 h-24 bg-emerald-500/10 rounded-full blur-xl group-hover:bg-emerald-500/20 transition-all"></div>
-          
-          <div>
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-semibold text-slate-400 tracking-wider">土壤含水率</span>
-              <div class="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center border border-emerald-500/30">
-                <i class="fa-solid fa-droplet text-base"></i>
-              </div>
-            </div>
-
-            <div class="mt-4 flex items-baseline gap-1">
-              <span id="soilMoistureVal" class="text-4xl sm:text-5xl font-black font-mono text-emerald-400 tracking-tight">--</span>
-              <span class="text-slate-400 text-lg font-bold">%</span>
-            </div>
-
-            <!-- Moisture Progress Bar -->
-            <div class="mt-4 space-y-1.5">
-              <div class="h-2.5 w-full bg-slate-800 rounded-full overflow-hidden p-0.5 border border-slate-700/50">
-                <div id="soilMoistureBar" class="h-full bg-gradient-to-r from-emerald-500 to-teal-400 rounded-full transition-all duration-700 w-0 progress-glow"></div>
-              </div>
-              <div class="flex justify-between text-[10px] text-slate-500 font-mono">
-                <span>0% (乾燥)</span>
-                <span>40% 理想</span>
-                <span>100% 飽和</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs">
-            <span id="soilMoistureTag" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 font-medium border border-emerald-500/30">
-              數據讀取中...
-            </span>
-            <span class="text-slate-500 text-[11px] font-mono">ADC1_CH6</span>
-          </div>
-        </div>
-
-        <!-- Card 2: Temperature (環境氣溫) -->
-        <div class="glass-card rounded-2xl p-5 flex flex-col justify-between relative overflow-hidden group">
-          <div class="absolute -right-6 -bottom-6 w-24 h-24 bg-amber-500/10 rounded-full blur-xl group-hover:bg-amber-500/20 transition-all"></div>
-          
-          <div>
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-semibold text-slate-400 tracking-wider">環境氣溫</span>
-              <div class="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center border border-amber-500/30">
-                <i class="fa-solid fa-temperature-three-quarters text-base"></i>
-              </div>
-            </div>
-
-            <div class="mt-4 flex items-baseline gap-1">
-              <span id="temperatureVal" class="text-4xl sm:text-5xl font-black font-mono text-amber-400 tracking-tight">--</span>
-              <span class="text-slate-400 text-lg font-bold">°C</span>
-            </div>
-
-            <!-- Temperature Meter -->
-            <div class="mt-4 space-y-1.5">
-              <div class="h-2.5 w-full bg-slate-800 rounded-full overflow-hidden p-0.5 border border-slate-700/50">
-                <div id="temperatureBar" class="h-full bg-gradient-to-r from-amber-500 to-orange-400 rounded-full transition-all duration-700 w-0"></div>
-              </div>
-              <div class="flex justify-between text-[10px] text-slate-500 font-mono">
-                <span>0°C</span>
-                <span>32°C 高溫門檻</span>
-                <span>50°C</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs">
-            <span id="temperatureTag" class="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 font-medium border border-amber-500/30">
-              數據讀取中...
-            </span>
-            <span class="text-slate-500 text-[11px] font-mono">DHT22 Temp</span>
-          </div>
-        </div>
-
-        <!-- Card 3: Air Humidity (空氣相對濕度) -->
-        <div class="glass-card rounded-2xl p-5 flex flex-col justify-between relative overflow-hidden group">
-          <div class="absolute -right-6 -bottom-6 w-24 h-24 bg-cyan-500/10 rounded-full blur-xl group-hover:bg-cyan-500/20 transition-all"></div>
-          
-          <div>
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-semibold text-slate-400 tracking-wider">空氣相對濕度</span>
-              <div class="w-9 h-9 rounded-xl bg-cyan-500/15 text-cyan-400 flex items-center justify-center border border-cyan-500/30">
-                <i class="fa-solid fa-wind text-base"></i>
-              </div>
-            </div>
-
-            <div class="mt-4 flex items-baseline gap-1">
-              <span id="humidityVal" class="text-4xl sm:text-5xl font-black font-mono text-cyan-400 tracking-tight">--</span>
-              <span class="text-slate-400 text-lg font-bold">%</span>
-            </div>
-
-            <!-- Humidity Meter -->
-            <div class="mt-4 space-y-1.5">
-              <div class="h-2.5 w-full bg-slate-800 rounded-full overflow-hidden p-0.5 border border-slate-700/50">
-                <div id="humidityBar" class="h-full bg-gradient-to-r from-cyan-500 to-blue-400 rounded-full transition-all duration-700 w-0"></div>
-              </div>
-              <div class="flex justify-between text-[10px] text-slate-500 font-mono">
-                <span>0% 干燥</span>
-                <span>60% 舒適</span>
-                <span>100% 潮濕</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs">
-            <span id="humidityTag" class="px-2.5 py-1 rounded-lg bg-cyan-500/15 text-cyan-300 font-medium border border-cyan-500/30">
-              數據讀取中...
-            </span>
-            <span class="text-slate-500 text-[11px] font-mono">DHT22 Humi</span>
-          </div>
-        </div>
-
-        <!-- Card 4: Light Level (日照光照狀態) -->
-        <div class="glass-card rounded-2xl p-5 flex flex-col justify-between relative overflow-hidden group">
-          <div class="absolute -right-6 -bottom-6 w-24 h-24 bg-yellow-500/10 rounded-full blur-xl group-hover:bg-yellow-500/20 transition-all"></div>
-          
-          <div>
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-semibold text-slate-400 tracking-wider">日照光照狀態</span>
-              <div class="w-9 h-9 rounded-xl bg-yellow-500/15 text-yellow-400 flex items-center justify-center border border-yellow-500/30">
-                <i id="lightIcon" class="fa-solid fa-sun text-base animate-pulse"></i>
-              </div>
-            </div>
-
-            <div class="mt-4 flex items-baseline gap-1">
-              <span id="lightLevelVal" class="text-2xl sm:text-3xl font-extrabold text-yellow-300 tracking-tight">--</span>
-            </div>
-
-            <!-- Light Indicator -->
-            <div class="mt-4 space-y-1.5">
-              <div class="h-2.5 w-full bg-slate-800 rounded-full overflow-hidden p-0.5 border border-slate-700/50">
-                <div id="lightLevelBar" class="h-full bg-gradient-to-r from-amber-400 to-yellow-300 rounded-full transition-all duration-700 w-3/4"></div>
-              </div>
-              <div class="flex justify-between text-[10px] text-slate-500 font-mono">
-                <span>微光</span>
-                <span>散射光</span>
-                <span>強光烈日</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs">
-            <span id="waterOkTag" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 font-medium border border-emerald-500/30">
-              水箱水量正常
-            </span>
-            <span class="text-slate-500 text-[11px] font-mono">LDR Sensor</span>
-          </div>
-        </div>
-
-      </div>
-    </section>
-
-    <!-- ==================== 5. HISTORICAL ENVIRONMENTAL TREND CHART ==================== -->
-    <section class="glass-card rounded-2xl p-5">
-      <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-4">
-        <div>
-          <h2 class="text-lg font-bold text-white flex items-center gap-2">
-            <i class="fa-solid fa-chart-line text-emerald-400"></i>
-            歷史環境趨勢圖表 (時序分析)
-          </h2>
-          <p class="text-xs text-slate-400 mt-0.5">
-            每 30 秒自動向 <code class="text-emerald-400 font-mono">/api/history</code> 抓取時序數據，監控土壤含水率與氣候微變化
-          </p>
-        </div>
-
-        <!-- Chart Mode Toggle Buttons -->
-        <div class="flex items-center gap-1.5 bg-slate-900/90 p-1 rounded-xl border border-slate-800 self-stretch sm:self-auto overflow-x-auto text-xs">
-          <button id="chartTabAll" onclick="setChartMetric('all')" class="px-3 py-1.5 rounded-lg bg-emerald-600/30 text-emerald-300 font-semibold border border-emerald-500/40 transition-all">
-            綜合對比
-          </button>
-          <button id="chartTabSoil" onclick="setChartMetric('soil')" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white transition-all">
-            土壤濕度
-          </button>
-          <button id="chartTabTemp" onclick="setChartMetric('temp')" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white transition-all">
-            氣溫
-          </button>
-          <button id="chartTabHumi" onclick="setChartMetric('humi')" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white transition-all">
-            空氣濕度
-          </button>
-        </div>
-      </div>
-
-      <!-- Chart Container -->
-      <div class="relative w-full h-72 sm:h-80 md:h-96">
-        <canvas id="telemetryChart"></canvas>
-      </div>
-
-      <div class="mt-4 pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
-        <div class="flex items-center gap-4">
-          <span class="flex items-center gap-1.5">
-            <span class="w-3 h-3 rounded-full bg-emerald-500"></span> 土壤濕度 (%)
-          </span>
-          <span class="flex items-center gap-1.5">
-            <span class="w-3 h-3 rounded-full bg-amber-500"></span> 環境氣溫 (°C)
-          </span>
-          <span class="flex items-center gap-1.5">
-            <span class="w-3 h-3 rounded-full bg-cyan-500"></span> 空氣濕度 (%)
-          </span>
-        </div>
-        <div id="chartHistoryCount" class="font-mono text-slate-400">
-          已加載 0 筆歷史點位
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== 6. AI HORTICULTURAL CONSULTANT (AI 園藝顧問) ==================== -->
-    <section class="glass-card rounded-2xl p-5 relative overflow-hidden">
-      <!-- Glow ambient -->
-      <div class="absolute -top-12 -right-12 w-48 h-48 bg-purple-500/10 rounded-full blur-2xl pointer-events-none"></div>
-
-      <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-5">
+    <!-- ==================== 1. 頂部智慧家電狀態列 ==================== -->
+    <header class="smart-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="flex items-center justify-between">
         <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-purple-500/20 text-purple-400 flex items-center justify-center border border-purple-500/30">
-            <i class="fa-solid fa-wand-magic-sparkles text-lg"></i>
+          <div class="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 text-xl">
+            <i class="fa-solid fa-seedling"></i>
           </div>
           <div>
-            <h2 class="text-lg font-bold text-white flex items-center gap-2">
-              AI 園藝植物健檢顧問
-            </h2>
-            <p class="text-xs text-slate-400">
-              自動整合水箱感測數據生成提示詞，支援 Gemini / OpenAI API 串接或一鍵精準複製
-            </p>
+            <div class="flex items-center gap-2">
+              <h1 class="text-lg sm:text-xl font-bold tracking-tight text-gray-900">智慧種植助手</h1>
+              <span id="liffBadge" class="hidden px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#06C755]/10 text-[#06C755] border border-[#06C755]/25">
+                <i class="fa-brands fa-line mr-0.5"></i> LINE 連線
+              </span>
+            </div>
+            <p class="text-xs text-gray-500 mt-0.5">太陽能 AIoT 自動滴灌系統</p>
           </div>
         </div>
 
-        <!-- API Key Config Button -->
-        <button onclick="openApiKeyModal()" class="px-3 py-1.5 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 text-purple-300 border border-purple-500/30 text-xs font-medium flex items-center gap-1.5 transition-all">
-          <i class="fa-solid fa-key"></i>
-          <span id="apiKeyBtnLabel">自訂 AI 金鑰</span>
+        <!-- Mobile Refresh Button -->
+        <button onclick="refreshAll(true)" class="sm:hidden w-9 h-9 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center active:scale-95 transition">
+          <i id="refreshIconMobile" class="fa-solid fa-rotate-right text-sm"></i>
         </button>
       </div>
 
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <!-- Status Pills -->
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <!-- Solar Badge -->
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200/80 font-medium">
+          <i class="fa-solid fa-solar-panel text-amber-500"></i>
+          太陽能 5.0V
+        </span>
 
-        <!-- Input & Configuration Area (5 cols) -->
-        <div class="lg:col-span-5 space-y-4">
-          <!-- Plant Name Input -->
-          <div>
-            <label class="block text-xs font-semibold text-slate-300 mb-1.5">
-              🌱 植物品種名稱
-            </label>
-            <input type="text" id="plantNameInput" value="薄荷" placeholder="例如：薄荷、虎尾蘭、迷迭香、琴葉榕..." class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700/80 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-500 transition-all font-medium">
-            
-            <!-- Quick select pills -->
-            <div class="flex flex-wrap gap-1.5 mt-2">
-              <button onclick="selectPlantPreset('薄荷')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 hover:text-white transition-all">🌿 薄荷</button>
-              <button onclick="selectPlantPreset('迷迭香')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 hover:text-white transition-all">🍃 迷迭香</button>
-              <button onclick="selectPlantPreset('多肉植物')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 hover:text-white transition-all">🪴 多肉植物</button>
-              <button onclick="selectPlantPreset('龜背芋')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 hover:text-white transition-all">🌱 龜背芋</button>
-              <button onclick="selectPlantPreset('番茄苗')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 hover:text-white transition-all">🍅 番茄苗</button>
-            </div>
-          </div>
+        <!-- Dynamic System Status Light -->
+        <span id="statusBadge" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold transition-colors">
+          <span class="relative flex h-2 w-2">
+            <span id="statusPulse" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+            <span id="statusDot" class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+          </span>
+          <span id="statusText">正常運作中</span>
+        </span>
 
-          <!-- Question Input -->
-          <div>
-            <label class="block text-xs font-semibold text-slate-300 mb-1.5">
-              ❓ 諮詢問題或外觀表徵（選填）
-            </label>
-            <textarea id="plantQuestionInput" rows="3" placeholder="例如：葉片有點發黃捲曲，需要補充水分嗎？目前的光照和溫度條件適合生長嗎？" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700/80 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-500 transition-all"></textarea>
-            
-            <!-- Quick question presets -->
-            <div class="flex flex-col gap-1 mt-1.5">
-              <button onclick="selectQuestionPreset('目前土壤水分與溫濕度是否需要立即澆水？')" class="text-left text-[11px] text-slate-400 hover:text-emerald-400 transition-colors">
-                • 目前土壤水分與溫濕度是否需要立即澆水？
-              </button>
-              <button onclick="selectQuestionPreset('當前溫度下如何避免悶根或葉片曬傷？')" class="text-left text-[11px] text-slate-400 hover:text-emerald-400 transition-colors">
-                • 當前溫度下如何避免悶根或葉片曬傷？
-              </button>
-            </div>
-          </div>
+        <!-- Last Updated -->
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-gray-100 text-gray-600 font-mono">
+          <i class="fa-regular fa-clock text-gray-400"></i>
+          <span id="lastUpdatedTime">--:--:--</span>
+        </span>
 
-          <!-- Action Buttons -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-            <button onclick="copyGeneratedPrompt()" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white font-semibold text-xs border border-slate-700 flex items-center justify-center gap-2 transition-all active:scale-95 shadow-sm">
-              <i class="fa-regular fa-copy"></i>
-              <span id="copyPromptBtnText">一鍵複製診斷提示詞</span>
-            </button>
-
-            <button onclick="generateAiDiagnosis()" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all active:scale-95 shadow-lg shadow-purple-950/40 border border-purple-400/30">
-              <span id="aiBtnSpinner" class="hidden"><i class="fa-solid fa-spinner fa-spin"></i></span>
-              <i id="aiBtnIcon" class="fa-solid fa-wand-magic-sparkles"></i>
-              <span>立即生成 AI 診斷</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Assembled Prompt & AI Answer Area (7 cols) -->
-        <div class="lg:col-span-7 flex flex-col justify-between space-y-3">
-          <!-- Assembled Prompt Preview -->
-          <div class="bg-slate-900/90 rounded-xl p-3.5 border border-slate-800">
-            <div class="flex items-center justify-between text-xs mb-2">
-              <span class="text-slate-400 font-mono flex items-center gap-1.5">
-                <i class="fa-solid fa-microchip text-emerald-400"></i>
-                即時自動組裝之物聯網感測提示詞預覽
-              </span>
-              <span class="text-[10px] text-emerald-400 font-mono">即時同步中</span>
-            </div>
-            <pre id="assembledPromptPreview" class="text-[11px] font-mono text-slate-300 whitespace-pre-wrap max-h-36 overflow-y-auto leading-relaxed bg-black/40 p-2.5 rounded-lg border border-slate-800/80"></pre>
-          </div>
-
-          <!-- AI Diagnostic Response Box -->
-          <div class="bg-gradient-to-br from-slate-900/90 via-[#0c1427]/90 to-slate-900/90 rounded-xl p-4 border border-purple-500/20 min-h-[140px] flex flex-col justify-between">
-            <div class="flex items-center justify-between text-xs pb-2 border-b border-slate-800">
-              <span class="text-purple-300 font-bold flex items-center gap-1.5">
-                <i class="fa-solid fa-brain text-purple-400"></i>
-                <span id="aiResponseTitle">AI 園藝專家診斷結論</span>
-              </span>
-              <span id="aiEngineTag" class="text-[10px] px-2 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30">
-                內建農藝規則引擎就緒
-              </span>
-            </div>
-
-            <div id="aiResponseContent" class="text-xs sm:text-sm text-slate-200 mt-3 leading-relaxed whitespace-pre-line">
-              🌱 輸入植物名稱與問題後，點擊「立即生成 AI 診斷」，系統將依據目前即時之土壤含水率、氣溫、光照條件，給予量身定制的專業養護建議！
-            </div>
-
-            <div class="mt-3 pt-2 text-[11px] text-slate-500 flex justify-between items-center border-t border-slate-800/60">
-              <span>數據依據：即時 ESP32 傳感器量測值</span>
-              <button onclick="speakDiagnosis()" id="ttsBtn" class="text-slate-400 hover:text-emerald-400 transition-colors flex items-center gap-1">
-                <i class="fa-solid fa-volume-high"></i> 朗讀建議
-              </button>
-            </div>
-          </div>
-
-        </div>
+        <!-- Desktop Refresh -->
+        <button onclick="refreshAll(true)" class="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 active:scale-95 transition" title="立即更新">
+          <i id="refreshIcon" class="fa-solid fa-rotate-right text-xs"></i>
+        </button>
       </div>
-    </section>
+    </header>
 
+    <!-- ==================== 2. 缺水警告橫幅 (water_ok === false) ==================== -->
+    <div id="waterShortageBanner" class="hidden rounded-2xl bg-rose-50 border border-rose-200 p-4 flex items-center gap-3.5 shadow-soft">
+      <div class="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center flex-shrink-0 text-lg">
+        <i class="fa-solid fa-triangle-exclamation"></i>
+      </div>
+      <div class="flex-1">
+        <h3 class="text-sm font-bold text-rose-900">儲水箱缺水，馬達已自動鎖死</h3>
+        <p class="text-xs text-rose-700 mt-0.5">為防止水泵乾燒損壞，系統已暫停手動與自動澆水功能，請為水箱補水。</p>
+      </div>
+    </div>
 
-    <!-- ==================== 7. LINE MESSAGING API 雙向智慧整合 ==================== -->
-    <section class="glass-card rounded-2xl p-5 border border-emerald-500/30 relative overflow-hidden">
-      <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-5">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-[#06c755]/20 text-[#06c755] flex items-center justify-center border border-[#06c755]/40 text-xl font-black">
-            <i class="fa-brands fa-line"></i>
-          </div>
+    <!-- ==================== 3. 主控台：一鍵澆水 ＋ ESP32 OLED 狀態 ==================== -->
+    <section class="grid grid-cols-1 md:grid-cols-12 gap-4">
+      <!-- Remote Pump Control (7 cols) -->
+      <div class="md:col-span-7 smart-card p-5 flex flex-col justify-between gap-4">
+        <div class="flex items-center justify-between">
           <div>
-            <h2 class="text-lg font-bold text-white flex items-center gap-2">
-              LINE Messaging API 雙向智慧整合
-            </h2>
-            <p class="text-xs text-slate-400">
-              即時推播缺水主動警報、滴灌完成通知，支援 LINE 官方帳號對話雙向互動
-            </p>
+            <h2 class="text-base font-bold text-gray-900">遠端滴灌控制</h2>
+            <p id="pumpFeedbackText" class="text-xs text-gray-500 mt-0.5">系統就緒，點擊按鈕將排程 ESP32 滴灌 3 秒</p>
           </div>
-        </div>
-        <div class="flex items-center gap-2">
-          <span class="px-2.5 py-1 rounded-full bg-[#06c755]/15 text-[#06c755] border border-[#06c755]/30 text-xs font-semibold flex items-center gap-1.5">
-            <span class="w-2 h-2 rounded-full bg-[#06c755] animate-ping"></span>
-            LINE Bot 待命中
+          <span id="pumpStatePill" class="px-2.5 py-1 rounded-lg bg-gray-100 text-gray-600 text-xs font-semibold">
+            待命中
           </span>
         </div>
+
+        <button id="pumpActionBtn" onclick="triggerManualPump()" class="w-full py-4 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-base shadow-sm transition-all flex items-center justify-center gap-2.5">
+          <span id="pumpBtnSpinner" class="hidden">
+            <i class="fa-solid fa-circle-notch fa-spin text-lg"></i>
+          </span>
+          <span id="pumpBtnIcon">
+            <i class="fa-solid fa-faucet-drip text-lg"></i>
+          </span>
+          <span id="pumpBtnText">🌱 手動一鍵強制澆水 (3秒)</span>
+        </button>
+
+        <div class="flex items-center justify-between text-[11px] text-gray-500 pt-1 border-t border-gray-100">
+          <span><i class="fa-solid fa-shield-halved text-emerald-500 mr-1"></i>防乾燒鎖死保護</span>
+          <span><i class="fa-solid fa-temperature-high text-amber-500 mr-1"></i>>32°C 高溫避險</span>
+          <span id="guardPill" class="font-semibold text-emerald-600">雙重防護中</span>
+        </div>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <!-- Left: Push Alerts & Test Button -->
-        <div class="bg-slate-900/90 rounded-xl p-4 border border-slate-800 flex flex-col justify-between space-y-3">
-          <div>
-            <h3 class="text-sm font-bold text-slate-200 flex items-center gap-2 mb-2">
-              <i class="fa-solid fa-bell text-amber-400"></i> 主動警報推播機制
-            </h3>
-            <p class="text-xs text-slate-400 leading-relaxed">
-              當儲水箱水位見底時，系統立即於背景鎖死馬達防止乾燒，並主動向用戶發送 LINE 紅色警報推播；手動或定時滴灌完成時亦會發送即時成果回報。
-            </p>
+      <!-- Compact ESP32 OLED Display (5 cols) -->
+      <div class="md:col-span-5 smart-card p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-semibold text-gray-500">ESP32 實體螢幕同步</span>
+          <span id="oledClock" class="text-[11px] font-mono text-gray-400">--:--:--</span>
+        </div>
+        <div class="oled-mini p-4 text-center flex flex-col items-center justify-center flex-1">
+          <div id="robotFace" class="text-3xl font-bold tracking-widest">( ^ ▽ ^ )</div>
+          <div id="robotStateName" class="text-xs font-semibold text-emerald-300 mt-2 font-sans">正常愉悅狀態</div>
+          <div id="robotDesc" class="text-[11px] text-gray-400 mt-1 font-sans leading-snug">存水充足、溫濕度適宜</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 4. 四大即時感測數據卡片 ==================== -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <!-- Soil Moisture -->
+      <div class="smart-card p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-gray-500">土壤含水率</span>
+          <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-sm">
+            <i class="fa-solid fa-droplet"></i>
+          </span>
+        </div>
+        <div class="my-3">
+          <div class="flex items-baseline gap-1">
+            <span id="soilMoistureVal" class="text-3xl sm:text-4xl font-extrabold font-mono text-gray-900">--</span>
+            <span class="text-sm font-semibold text-gray-400">%</span>
           </div>
-          <button onclick="triggerLineTestAlert()" class="w-full py-2.5 px-4 rounded-xl bg-[#06c755] hover:bg-[#05b04c] text-white font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-lg shadow-[#06c755]/25 active:scale-95">
-            <i class="fa-brands fa-line text-base"></i>
-            <span>發送 LINE 測試連線推播 (模擬警報)</span>
+          <div class="mt-2.5 h-2 w-full bg-gray-100 rounded-full overflow-hidden">
+            <div id="soilMoistureBar" class="h-full bg-emerald-500 rounded-full transition-all duration-500" style="width: 0%"></div>
+          </div>
+        </div>
+        <div id="soilMoistureTag" class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg w-fit">
+          讀取中...
+        </div>
+      </div>
+
+      <!-- Temperature -->
+      <div class="smart-card p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-gray-500">環境氣溫</span>
+          <span class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center text-sm">
+            <i class="fa-solid fa-temperature-three-quarters"></i>
+          </span>
+        </div>
+        <div class="my-3">
+          <div class="flex items-baseline gap-1">
+            <span id="temperatureVal" class="text-3xl sm:text-4xl font-extrabold font-mono text-gray-900">--</span>
+            <span class="text-sm font-semibold text-gray-400">°C</span>
+          </div>
+          <div class="mt-2.5 h-2 w-full bg-gray-100 rounded-full overflow-hidden">
+            <div id="temperatureBar" class="h-full bg-amber-500 rounded-full transition-all duration-500" style="width: 0%"></div>
+          </div>
+        </div>
+        <div id="temperatureTag" class="text-[11px] font-semibold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-lg w-fit">
+          讀取中...
+        </div>
+      </div>
+
+      <!-- Air Humidity -->
+      <div class="smart-card p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-gray-500">空氣濕度</span>
+          <span class="w-8 h-8 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center text-sm">
+            <i class="fa-solid fa-wind"></i>
+          </span>
+        </div>
+        <div class="my-3">
+          <div class="flex items-baseline gap-1">
+            <span id="humidityVal" class="text-3xl sm:text-4xl font-extrabold font-mono text-gray-900">--</span>
+            <span class="text-sm font-semibold text-gray-400">%</span>
+          </div>
+          <div class="mt-2.5 h-2 w-full bg-gray-100 rounded-full overflow-hidden">
+            <div id="humidityBar" class="h-full bg-sky-500 rounded-full transition-all duration-500" style="width: 0%"></div>
+          </div>
+        </div>
+        <div id="humidityTag" class="text-[11px] font-semibold text-sky-700 bg-sky-50 px-2.5 py-1 rounded-lg w-fit">
+          讀取中...
+        </div>
+      </div>
+
+      <!-- Light & Water Tank -->
+      <div class="smart-card p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-gray-500">日照狀態</span>
+          <span class="w-8 h-8 rounded-xl bg-yellow-50 text-yellow-600 flex items-center justify-center text-sm">
+            <i id="lightIcon" class="fa-solid fa-sun"></i>
+          </span>
+        </div>
+        <div class="my-3">
+          <div id="lightLevelVal" class="text-lg sm:text-xl font-bold text-gray-900 leading-tight truncate">
+            --
+          </div>
+          <div class="mt-3 text-[11px] text-gray-400">儲水箱感測狀態</div>
+        </div>
+        <div id="waterOkTag" class="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg w-fit">
+          水箱存水正常
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 5. 功能分頁切換 (趨勢圖 / AI 顧問 / 模擬與設定) ==================== -->
+    <section class="smart-card p-4 sm:p-5">
+      <!-- Segmented Control Tabs (Apple Home style) -->
+      <div class="flex p-1 bg-gray-100 rounded-2xl mb-5 overflow-x-auto no-scrollbar">
+        <button id="tabBtnChart" onclick="switchMainTab('chart')" class="flex-1 py-2 px-3 rounded-xl bg-white text-gray-900 shadow-sm text-xs sm:text-sm font-semibold transition-all whitespace-nowrap">
+          <i class="fa-solid fa-chart-line text-emerald-600 mr-1.5"></i>歷史趨勢圖
+        </button>
+        <button id="tabBtnAi" onclick="switchMainTab('ai')" class="flex-1 py-2 px-3 rounded-xl text-gray-500 hover:text-gray-900 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap">
+          <i class="fa-solid fa-wand-magic-sparkles text-purple-600 mr-1.5"></i>AI 園藝顧問
+        </button>
+        <button id="tabBtnSim" onclick="switchMainTab('sim')" class="flex-1 py-2 px-3 rounded-xl text-gray-500 hover:text-gray-900 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap">
+          <i class="fa-solid fa-sliders text-sky-600 mr-1.5"></i>演示模擬 / 設定
+        </button>
+      </div>
+
+      <!-- TAB 1: CHART -->
+      <div id="panelChart" class="space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-bold text-gray-900">環境時序變化</h3>
+            <p class="text-xs text-gray-500">每 30 秒同步 /api/history</p>
+          </div>
+          <div class="flex items-center gap-1 bg-gray-100 p-1 rounded-xl text-xs w-fit">
+            <button id="chartTabAll" onclick="setChartMetric('all')" class="px-2.5 py-1 rounded-lg bg-white text-gray-900 font-semibold shadow-sm">綜合</button>
+            <button id="chartTabSoil" onclick="setChartMetric('soil')" class="px-2.5 py-1 rounded-lg text-gray-500 hover:text-gray-900">土壤</button>
+            <button id="chartTabTemp" onclick="setChartMetric('temp')" class="px-2.5 py-1 rounded-lg text-gray-500 hover:text-gray-900">氣溫</button>
+            <button id="chartTabHumi" onclick="setChartMetric('humi')" class="px-2.5 py-1 rounded-lg text-gray-500 hover:text-gray-900">濕度</button>
+          </div>
+        </div>
+
+        <div class="relative w-full h-64 sm:h-72">
+          <canvas id="telemetryChart"></canvas>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500 pt-2 border-t border-gray-100">
+          <div class="flex items-center gap-4">
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>土壤濕度 %</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>氣溫 °C</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-sky-500"></span>空氣濕度 %</span>
+          </div>
+          <span id="chartHistoryCount" class="font-mono">0 筆資料</span>
+        </div>
+      </div>
+
+      <!-- TAB 2: AI CONSULTANT -->
+      <div id="panelAi" class="hidden space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-bold text-gray-900">AI 植物健檢顧問</h3>
+            <p class="text-xs text-gray-500">自動帶入即時感測數據生成診斷建議</p>
+          </div>
+          <button onclick="openApiKeyModal()" class="px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold transition">
+            <i class="fa-solid fa-key mr-1 text-gray-500"></i><span id="apiKeyBtnLabel">設定 AI 金鑰</span>
           </button>
         </div>
 
-        <!-- Right: Official Account Dialog Commands -->
-        <div class="bg-slate-900/90 rounded-xl p-4 border border-slate-800 space-y-2.5">
-          <h3 class="text-sm font-bold text-slate-200 flex items-center gap-2">
-            <i class="fa-solid fa-comments text-cyan-400"></i> LINE 官方帳號對話互動指令
-          </h3>
-          <ul class="text-xs text-slate-300 space-y-2">
-            <li class="flex items-start gap-2">
-              <code class="px-2 py-0.5 rounded bg-slate-800 text-emerald-400 font-mono text-[11px] border border-slate-700">狀態</code>
-              <span>立即回傳當前溫濕度、水箱存水量與 OLED 機器人表情</span>
-            </li>
-            <li class="flex items-start gap-2">
-              <code class="px-2 py-0.5 rounded bg-slate-800 text-emerald-400 font-mono text-[11px] border border-slate-700">澆水</code>
-              <span>遠端立即觸發 3 秒定量微調滴灌並回報執行結果</span>
-            </li>
-            <li class="flex items-start gap-2">
-              <code class="px-2 py-0.5 rounded bg-slate-800 text-emerald-400 font-mono text-[11px] border border-slate-700">薄荷 / 植物名</code>
-              <span>自動調用 AI 顧問，結合當前感測數據在 LINE 即時解答</span>
-            </li>
-          </ul>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs font-semibold text-gray-700 mb-1">植物名稱</label>
+              <input type="text" id="plantNameInput" value="薄荷" placeholder="例如：薄荷、迷迭香、多肉植物" class="w-full px-3.5 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-sm text-gray-900 focus:outline-none focus:border-emerald-500 focus:bg-white transition">
+              <div class="flex flex-wrap gap-1.5 mt-2">
+                <button onclick="selectPlantPreset('薄荷')" class="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-xs text-gray-700">🌿 薄荷</button>
+                <button onclick="selectPlantPreset('迷迭香')" class="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-xs text-gray-700">🍃 迷迭香</button>
+                <button onclick="selectPlantPreset('多肉植物')" class="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-xs text-gray-700">🪴 多肉</button>
+                <button onclick="selectPlantPreset('龜背芋')" class="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-xs text-gray-700">🌱 龜背芋</button>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-gray-700 mb-1">諮詢問題（選填）</label>
+              <textarea id="plantQuestionInput" rows="2" placeholder="例如：葉片微黃，現在適合澆水嗎？" class="w-full px-3.5 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-sm text-gray-900 focus:outline-none focus:border-emerald-500 focus:bg-white transition"></textarea>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="copyGeneratedPrompt()" class="py-2.5 px-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+                <i class="fa-regular fa-copy"></i>
+                <span id="copyPromptBtnText">複製提問詞</span>
+              </button>
+              <button onclick="generateAiDiagnosis()" class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+                <span id="aiBtnSpinner" class="hidden"><i class="fa-solid fa-spinner fa-spin"></i></span>
+                <i id="aiBtnIcon" class="fa-solid fa-wand-magic-sparkles"></i>
+                <span>立即診斷</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-3">
+            <div class="bg-gray-50 rounded-xl p-3.5 border border-gray-200">
+              <div class="flex items-center justify-between mb-1.5">
+                <span id="aiResponseTitle" class="text-xs font-bold text-gray-900">診斷建議</span>
+                <span id="aiEngineTag" class="text-[10px] px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-700 font-semibold">內建農藝專家</span>
+              </div>
+              <div id="aiResponseContent" class="text-xs text-gray-700 leading-relaxed whitespace-pre-line max-h-48 overflow-y-auto">
+                輸入植物名稱後點擊「立即診斷」，系統將依據目前土壤濕度、氣溫與光照給予照護建議。
+              </div>
+            </div>
+
+            <details class="text-xs">
+              <summary class="cursor-pointer text-gray-500 hover:text-gray-800 font-medium">查看自動組裝的完整提問詞</summary>
+              <pre id="assembledPromptPreview" class="mt-2 p-2.5 rounded-xl bg-gray-100 text-[11px] font-mono text-gray-700 whitespace-pre-wrap max-h-32 overflow-y-auto"></pre>
+            </details>
+          </div>
         </div>
       </div>
 
-      <!-- LINE Config Details -->
-      <details class="mt-4 text-xs group">
-        <summary class="cursor-pointer text-slate-400 hover:text-emerald-400 transition-colors flex items-center gap-2 py-2">
-          <i class="fa-solid fa-gear group-open:rotate-90 transition-transform"></i>
-          <span class="font-semibold">LINE 密鑰與 Webhook 外網串接設定（點此展開）</span>
-        </summary>
-        <div class="mt-3 p-4 rounded-xl bg-slate-900/90 border border-slate-800 space-y-3">
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <!-- TAB 3: SIMULATOR & LINE LIFF SETTINGS -->
+      <div id="panelSim" class="hidden space-y-5">
+        <!-- Simulator -->
+        <div class="p-4 rounded-2xl bg-gray-50 border border-gray-200 space-y-4">
+          <div class="flex items-center justify-between">
             <div>
-              <label class="block text-slate-400 text-[11px] mb-1">LINE Channel Access Token</label>
-              <input type="password" id="lineTokenInput" placeholder="請貼上 LINE Channel Access Token" class="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-white text-xs focus:outline-none focus:border-emerald-500">
+              <h3 class="text-sm font-bold text-gray-900">評審演示模擬器</h3>
+              <p class="text-xs text-gray-500">ESP32 未上電時可拖動滑桿測試防呆鎖死與表情切換</p>
             </div>
-            <div>
-              <label class="block text-slate-400 text-[11px] mb-1">LINE User ID (接收推播者)</label>
-              <input type="text" id="lineUserIdInput" placeholder="例如：U1234567890abcdef..." class="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-white text-xs focus:outline-none focus:border-emerald-500">
+            <label class="inline-flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" id="simModeToggle" onchange="toggleSimulatorMode()" class="w-4 h-4 accent-emerald-600 rounded">
+              <span id="simModeLabel" class="text-xs font-semibold text-gray-700">啟用模擬</span>
+            </label>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="bg-white p-3 rounded-xl border border-gray-200">
+              <div class="flex justify-between text-xs mb-1.5">
+                <span class="text-gray-600">土壤濕度</span>
+                <strong id="simMoistLabel" class="font-mono text-emerald-600">52%</strong>
+              </div>
+              <input type="range" id="simMoistRange" min="5" max="95" value="52" oninput="onSimulatorChange()" class="w-full accent-emerald-600">
+            </div>
+
+            <div class="bg-white p-3 rounded-xl border border-gray-200">
+              <div class="flex justify-between text-xs mb-1.5">
+                <span class="text-gray-600">環境溫度</span>
+                <strong id="simTempLabel" class="font-mono text-amber-600">26.5°C</strong>
+              </div>
+              <input type="range" id="simTempRange" min="15" max="42" step="0.5" value="26.5" oninput="onSimulatorChange()" class="w-full accent-amber-500">
+            </div>
+
+            <div class="bg-white p-3 rounded-xl border border-gray-200">
+              <div class="flex justify-between text-xs mb-1.5">
+                <span class="text-gray-600">水箱狀態</span>
+                <strong id="simWaterLabel" class="text-emerald-600">正常</strong>
+              </div>
+              <div class="flex items-center gap-3 text-xs pt-0.5">
+                <label class="flex items-center gap-1 cursor-pointer">
+                  <input type="radio" name="simWaterRadio" value="ok" checked onchange="onSimulatorChange()" class="accent-emerald-600"> 正常
+                </label>
+                <label class="flex items-center gap-1 cursor-pointer text-rose-600">
+                  <input type="radio" name="simWaterRadio" value="empty" onchange="onSimulatorChange()" class="accent-rose-600"> 缺水鎖死
+                </label>
+              </div>
             </div>
           </div>
-          <div class="flex justify-between items-center pt-1">
-            <span class="text-[11px] text-slate-500">密鑰將保存在本地瀏覽器</span>
-            <button onclick="saveLineConfig()" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">
-              儲存 LINE 設定
+        </div>
+
+        <!-- LINE LIFF Integration Config -->
+        <div class="p-4 rounded-2xl bg-[#06C755]/5 border border-[#06C755]/25 space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <i class="fa-brands fa-line text-[#06C755] text-xl"></i>
+              <div>
+                <h3 class="text-sm font-bold text-gray-900">LINE LIFF 小程式設定</h3>
+                <p class="text-xs text-gray-500">綁定後可在 LINE 官方帳號內直接開啟此儀表板</p>
+              </div>
+            </div>
+            <span id="liffStatusText" class="text-xs font-semibold text-gray-500">未偵測到 LIFF ID</span>
+          </div>
+
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input type="text" id="liffIdInput" placeholder="輸入您的 LIFF ID（例如 2012667135-xxxxxxxx）" class="flex-1 px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-mono text-gray-900 focus:outline-none focus:border-[#06C755]">
+            <button onclick="saveLiffId()" class="px-4 py-2 rounded-xl bg-[#06C755] hover:bg-[#05b04c] text-white text-xs font-bold transition">
+              儲存並啟用
             </button>
           </div>
-          <div class="p-3 rounded-lg bg-black/40 border border-slate-800 text-[11px] text-slate-400 leading-relaxed">
-            <strong class="text-slate-200">💡 LINE Developers Webhook 設定說明：</strong><br>
-            在 LINE Developers 後台將 Webhook URL 設定為您的後端網址（例如 Cloudflare Worker 或 <code>ngrok http 8000</code>）加上 <code class="text-emerald-400 font-mono">/api/line/webhook</code>，並開啟「Use Webhook」，即可啟用聊天室雙向機器人互動！
-          </div>
-        </div>
-      </details>
-    </section>
-
-    <!-- ==================== 8. 專題評審演示模擬控制台 (LIVE SIMULATOR) ==================== -->
-    <section class="glass-card rounded-2xl p-5 border border-cyan-500/30 relative overflow-hidden">
-      <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-4">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-cyan-500/20 text-cyan-400 flex items-center justify-center border border-cyan-500/40 text-lg">
-            <i class="fa-solid fa-gamepad"></i>
-          </div>
-          <div>
-            <h2 class="text-lg font-bold text-white flex items-center gap-2">
-              評審演示模擬控制台（ESP32 未上電時驗證專用）
-            </h2>
-            <p class="text-xs text-slate-400">
-              拖動滑桿可即時模擬感測數據，無須硬體即可驗證 OLED 4 款表情、雙重避險鎖死與狀態切換
-            </p>
-          </div>
-        </div>
-
-        <div class="flex items-center gap-2">
-          <label class="flex items-center gap-2 cursor-pointer bg-slate-900/90 px-3 py-1.5 rounded-xl border border-slate-800 text-xs text-slate-300">
-            <input type="checkbox" id="simModeToggle" onchange="toggleSimulatorMode()" class="rounded border-slate-700 text-emerald-500 focus:ring-0">
-            <span class="font-semibold" id="simModeLabel">啟用模擬器模式</span>
-          </label>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
-        <!-- Slider 1: Soil Moisture -->
-        <div class="bg-slate-900/90 rounded-xl p-4 border border-slate-800 space-y-2">
-          <div class="flex justify-between items-center text-xs">
-            <span class="text-slate-300 font-semibold">土壤濕度模擬</span>
-            <strong id="simMoistLabel" class="text-emerald-400 font-mono text-sm">52%</strong>
-          </div>
-          <input type="range" id="simMoistRange" min="5" max="95" value="52" oninput="onSimulatorChange()" class="w-full accent-emerald-500 cursor-pointer">
-          <p class="text-[11px] text-slate-500 leading-tight">
-            低於 35% 觸發【口渴哭泣 <code class="text-blue-400">( &gt; _ &lt; )</code>】並符合自動澆水條件
-          </p>
-        </div>
-
-        <!-- Slider 2: Water Tank Level -->
-        <div class="bg-slate-900/90 rounded-xl p-4 border border-slate-800 space-y-2">
-          <div class="flex justify-between items-center text-xs">
-            <span class="text-slate-300 font-semibold">水箱存水狀態模擬</span>
-            <strong id="simWaterLabel" class="text-emerald-400 font-mono text-sm">正常儲水</strong>
-          </div>
-          <div class="flex items-center gap-3 pt-1">
-            <label class="flex items-center gap-1.5 text-xs text-emerald-300 cursor-pointer">
-              <input type="radio" name="simWaterRadio" value="ok" checked onchange="onSimulatorChange()" class="text-emerald-500">
-              <span>正常存水</span>
-            </label>
-            <label class="flex items-center gap-1.5 text-xs text-rose-300 cursor-pointer">
-              <input type="radio" name="simWaterRadio" value="empty" onchange="onSimulatorChange()" class="text-rose-500">
-              <span>缺水見底 (鎖死)</span>
-            </label>
-          </div>
-          <p class="text-[11px] text-slate-500 leading-tight">
-            缺水觸發【缺水暈眩 <code class="text-rose-400">( X _ X )</code>】與防乾燒強制鎖死
-          </p>
-        </div>
-
-        <!-- Slider 3: Temperature -->
-        <div class="bg-slate-900/90 rounded-xl p-4 border border-slate-800 space-y-2">
-          <div class="flex justify-between items-center text-xs">
-            <span class="text-slate-300 font-semibold">環境溫度模擬</span>
-            <strong id="simTempLabel" class="text-amber-400 font-mono text-sm">26.5°C</strong>
-          </div>
-          <input type="range" id="simTempRange" min="15" max="42" step="0.5" value="26.5" oninput="onSimulatorChange()" class="w-full accent-amber-500 cursor-pointer">
-          <p class="text-[11px] text-slate-500 leading-tight">
-            高於 32°C 觸發【高溫流汗 <code class="text-amber-400">( ;' 0 ')</code>】與防悶根延後澆水
-          </p>
         </div>
       </div>
     </section>
 
-    <!-- ==================== 9. FOOTER ==================== -->
-    <footer class="pt-4 pb-8 text-center text-xs text-slate-500 space-y-2.5">
-      <div class="flex items-center justify-center gap-3 text-slate-400">
-        <span class="flex items-center gap-1"><i class="fa-solid fa-sun text-amber-400"></i> 太陽能 AIoT</span>
-        <span>•</span>
-        <span class="flex items-center gap-1"><i class="fa-solid fa-microchip text-emerald-400"></i> ESP32 NodeMCU-32S</span>
-        <span>•</span>
-        <span class="flex items-center gap-1"><i class="fa-brands fa-line text-[#06c755]"></i> LINE Messaging API</span>
-        <span>•</span>
-        <span class="flex items-center gap-1"><i class="fa-brands fa-cloudflare text-orange-400"></i> Cloudflare Pages & Workers</span>
-      </div>
-      <div class="p-3 rounded-xl bg-slate-900/60 border border-slate-800 max-w-2xl mx-auto text-slate-400">
-        <p class="font-medium text-slate-300">高中專題研究 ✕ 太陽能 AIoT 智慧水箱系統</p>
-        <p class="text-[11px] text-slate-500 mt-1">研究作者：108班09號 許睿 ＆ 103班01號 王呈濠 ｜ 指導專題研究</p>
-      </div>
-      <p>專案儲存庫：<a href="https://github.com/Ray-0420/plant-iot-dashboard.git" target="_blank" class="text-emerald-400 hover:underline">Ray-0420/plant-iot-dashboard</a></p>
-    </footer>
-  </div>
-      <p>專案儲存庫：<a href="https://github.com/Ray-0420/plant-iot-dashboard.git" target="_blank" class="text-emerald-400 hover:underline">Ray-0420/plant-iot-dashboard</a> ｜ 智慧農業綠能自給監控系統</p>
+    <!-- Footer -->
+    <footer class="text-center text-[11px] text-gray-400 pt-2">
+      太陽能 AIoT 智慧水箱系統 ｜ 108班09號 許睿 ＆ 103班01號 王呈濠
     </footer>
 
   </div>
 
-  <!-- ==================== API KEY CONFIG MODAL ==================== -->
-  <div id="apiKeyModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
-    <div class="bg-slate-900 border border-slate-700/80 rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
-      <button onclick="closeApiKeyModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white text-lg">
+  <!-- ==================== AI API KEY MODAL ==================== -->
+  <div id="apiKeyModal" class="fixed inset-0 bg-black/40 backdrop-blur-xs z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl border border-gray-200 relative">
+      <button onclick="closeApiKeyModal()" class="absolute top-4 right-4 text-gray-400 hover:text-gray-700">
         <i class="fa-solid fa-xmark"></i>
       </button>
+      <h3 class="text-base font-bold text-gray-900 mb-1">設定 AI 金鑰（選填）</h3>
+      <p class="text-xs text-gray-500 mb-4">留空則使用內建農藝專家規則庫，金鑰僅儲存在您的瀏覽器本地。</p>
 
-      <div class="flex items-center gap-3 mb-4">
-        <div class="w-10 h-10 rounded-xl bg-purple-500/20 text-purple-400 flex items-center justify-center border border-purple-500/30">
-          <i class="fa-solid fa-key"></i>
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block font-semibold text-gray-700 mb-1">Google Gemini API Key</label>
+          <input type="password" id="geminiKeyInput" placeholder="AIzaSy..." class="w-full px-3 py-2 rounded-xl bg-gray-50 border border-gray-200 focus:outline-none focus:border-emerald-500">
         </div>
         <div>
-          <h3 class="text-base font-bold text-white">設定 AI 園藝大語言模型金鑰</h3>
-          <p class="text-xs text-slate-400">自訂直接調用 Google Gemini 或 OpenAI API</p>
+          <label class="block font-semibold text-gray-700 mb-1">OpenAI API Key</label>
+          <input type="password" id="openaiKeyInput" placeholder="sk-..." class="w-full px-3 py-2 rounded-xl bg-gray-50 border border-gray-200 focus:outline-none focus:border-emerald-500">
         </div>
-      </div>
-
-      <div class="space-y-4 text-xs">
-        <div>
-          <label class="block font-semibold text-slate-300 mb-1">
-            Google Gemini API Key（推薦，免費且反應極快）
-          </label>
-          <input type="password" id="geminiKeyInput" placeholder="AIzaSy..." class="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500">
-          <p class="text-[11px] text-slate-500 mt-1">
-            可在 <a href="https://aistudio.google.com/app/apikey" target="_blank" class="text-emerald-400 underline">Google AI Studio</a> 免費取得 API Key
-          </p>
-        </div>
-
-        <div>
-          <label class="block font-semibold text-slate-300 mb-1">
-            OpenAI API Key（選填）
-          </label>
-          <input type="password" id="openaiKeyInput" placeholder="sk-..." class="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500">
-        </div>
-
-        <div class="p-3 rounded-xl bg-slate-800/80 border border-slate-700 text-[11px] text-slate-400 leading-relaxed">
-          <strong class="text-slate-200">🔒 本地安全保證：</strong><br>
-          API 金鑰僅儲存於您目前的瀏覽器本地端 (<code class="text-emerald-400">localStorage</code>)，前端直接向 AI 提供商官方端點發送請求，絕不上傳第三方伺服器。若不設定，系統會自動使用精準的內建農藝規則引擎。
-        </div>
-
         <div class="flex justify-end gap-2 pt-2">
-          <button onclick="clearApiKey()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold transition-all">
-            清除設定
-          </button>
-          <button onclick="saveApiKey()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition-all shadow-md">
-            儲存金鑰
-          </button>
+          <button onclick="clearApiKey()" class="px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold">清除</button>
+          <button onclick="saveApiKey()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">儲存</button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Toast Notification Container -->
-  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-xs pointer-events-none"></div>
 
-  <!-- ==================== JAVASCRIPT LOGIC ==================== -->
+  <!-- ==================== JAVASCRIPT ==================== -->
   <script>
-    // 1. 後端 API 規格配置（寫死指定網址）
     const API_BASE = "https://plant-iot-api.bqcgnbp9m4.workers.dev";
+    const DEFAULT_LIFF_ID = ""; // 取得 LIFF ID 後可寫入這裡
 
-    // 系統狀態變數
     let currentStatus = {
       soil_moisture: 50,
       temperature: 26.5,
@@ -941,284 +505,245 @@
       water_ok: true,
       system_status: "正常運作中",
       force_pump: false,
-      updated_at: "2026/11/18 11:00:00"
+      updated_at: "--:--:--"
     };
 
     let historyData = [];
-    let isWaitingPump = false; // 是否正在等待 ESP32 執行澆水
-    let pumpPollCheckCount = 0;
+    let isWaitingPump = false;
+    let isSimulatorActive = false;
     let chartInstance = null;
-    let currentChartMetric = 'all'; // 'all', 'soil', 'temp', 'humi'
-    let soundEnabled = true;
+    let currentChartMetric = 'all';
 
-    // Web Audio API Synthesizer (Zero asset dependency)
-    let audioCtx = null;
-    function playTone(freq = 600, type = 'sine', duration = 0.15) {
-      if (!soundEnabled) return;
-      try {
-        if (!audioCtx) {
-          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        }
-        if (audioCtx.state === 'suspended') {
-          audioCtx.resume();
-        }
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = type;
-        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-        gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + duration);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start();
-        osc.stop(audioCtx.currentTime + duration);
-      } catch (e) {
-        console.warn('Audio not allowed yet:', e);
-      }
-    }
-
-    function toggleSound() {
-      soundEnabled = !soundEnabled;
-      const icon = document.getElementById('soundIcon');
-      if (soundEnabled) {
-        icon.className = 'fa-solid fa-volume-high text-emerald-400';
-        showToast('🔊 已開啟音效回饋');
-        playTone(700, 'triangle', 0.1);
-      } else {
-        icon.className = 'fa-solid fa-volume-xmark text-slate-500';
-        showToast('🔇 已靜音音效');
-      }
-    }
-
-    // Toast Notification Utility
+    // ==================== TOAST ====================
     function showToast(message, type = 'info') {
       const container = document.getElementById('toastContainer');
       const toast = document.createElement('div');
-      toast.className = `pointer-events-auto transform transition-all duration-300 translate-y-3 opacity-0 px-4 py-3 rounded-xl shadow-xl text-xs sm:text-sm font-medium flex items-center gap-2.5 border ${
-        type === 'error' ? 'bg-rose-950/95 border-rose-500 text-rose-200' :
-        type === 'success' ? 'bg-emerald-950/95 border-emerald-500 text-emerald-200' :
-        type === 'warning' ? 'bg-amber-950/95 border-amber-500 text-amber-200' :
-        'bg-slate-900/95 border-slate-700 text-slate-200'
-      }`;
-
-      let icon = '<i class="fa-solid fa-circle-info text-cyan-400"></i>';
-      if (type === 'error') icon = '<i class="fa-solid fa-triangle-exclamation text-rose-400"></i>';
-      if (type === 'success') icon = '<i class="fa-solid fa-circle-check text-emerald-400"></i>';
-      if (type === 'warning') icon = '<i class="fa-solid fa-circle-exclamation text-amber-400"></i>';
-
-      toast.innerHTML = `${icon}<span>${message}</span>`;
+      const colors = {
+        error: 'bg-rose-600 text-white',
+        success: 'bg-emerald-600 text-white',
+        warning: 'bg-amber-500 text-white',
+        info: 'bg-gray-900 text-white'
+      };
+      toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg text-xs font-medium transition-all duration-300 translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+      toast.textContent = message;
       container.appendChild(toast);
 
-      // Animate in
-      requestAnimationFrame(() => {
-        toast.classList.remove('translate-y-3', 'opacity-0');
-      });
-
-      // Animate out
+      requestAnimationFrame(() => toast.classList.remove('translate-y-2', 'opacity-0'));
       setTimeout(() => {
         toast.classList.add('opacity-0', 'translate-y-2');
         setTimeout(() => toast.remove(), 300);
-      }, 3500);
+      }, 3000);
     }
 
-    // ==================== 1. REAL-TIME POLLING: GET /api/status ====================
-    async function fetchStatus() {
+    // ==================== MAIN TABS ====================
+    function switchMainTab(tab) {
+      const tabs = {
+        chart: { btn: 'tabBtnChart', panel: 'panelChart' },
+        ai: { btn: 'tabBtnAi', panel: 'panelAi' },
+        sim: { btn: 'tabBtnSim', panel: 'panelSim' }
+      };
+      Object.keys(tabs).forEach(k => {
+        const btn = document.getElementById(tabs[k].btn);
+        const panel = document.getElementById(tabs[k].panel);
+        if (k === tab) {
+          btn.className = "flex-1 py-2 px-3 rounded-xl bg-white text-gray-900 shadow-sm text-xs sm:text-sm font-semibold transition-all whitespace-nowrap";
+          panel.classList.remove('hidden');
+        } else {
+          btn.className = "flex-1 py-2 px-3 rounded-xl text-gray-500 hover:text-gray-900 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap";
+          panel.classList.add('hidden');
+        }
+      });
+    }
+
+    // ==================== LINE LIFF INIT ====================
+    async function initLiff() {
+      const urlParams = new URLSearchParams(window.location.search);
+      const liffId = urlParams.get('liffId') || localStorage.getItem('PLANT_IOT_LIFF_ID') || DEFAULT_LIFF_ID;
+
+      const input = document.getElementById('liffIdInput');
+      const statusText = document.getElementById('liffStatusText');
+      if (input && liffId) input.value = liffId;
+
+      if (!liffId || typeof liff === 'undefined') {
+        if (statusText) statusText.textContent = "尚未設定 LIFF ID";
+        return;
+      }
+
       try {
-        const response = await fetch(`${API_BASE}/api/status`, {
+        await liff.init({ liffId });
+        if (statusText) {
+          statusText.textContent = liff.isInClient() ? "✅ 已在 LINE 內開啟" : "✅ LIFF 初始化成功";
+          statusText.className = "text-xs font-semibold text-[#06C755]";
+        }
+        if (liff.isInClient()) {
+          document.getElementById('liffBadge').classList.remove('hidden');
+        }
+      } catch (err) {
+        console.warn("LIFF init error:", err);
+        if (statusText) statusText.textContent = "LIFF 連線異常";
+      }
+    }
+
+    function saveLiffId() {
+      const id = document.getElementById('liffIdInput').value.trim();
+      if (id) {
+        localStorage.setItem('PLANT_IOT_LIFF_ID', id);
+        showToast("已儲存 LIFF ID，正在重新連線...", "success");
+        initLiff();
+      } else {
+        localStorage.removeItem('PLANT_IOT_LIFF_ID');
+        showToast("已清除 LIFF ID", "info");
+      }
+    }
+
+    // ==================== 1. POLLING /api/status ====================
+    async function fetchStatus() {
+      if (isSimulatorActive) return;
+      try {
+        const res = await fetch(`${API_BASE}/api/status`, {
           method: "GET",
           headers: { "Accept": "application/json" }
         });
-
-        if (!response.ok) {
-          throw new Error(`HTTP Error: ${response.status}`);
-        }
-
-        const data = await response.json();
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
         handleStatusUpdate(data);
       } catch (err) {
-        console.warn("輪詢 /api/status 失敗:", err.message);
-        handleConnectionError(err.message);
+        console.warn("GET /api/status failed:", err.message);
+        const badge = document.getElementById("statusBadge");
+        const text = document.getElementById("statusText");
+        const dot = document.getElementById("statusDot");
+        const pulse = document.getElementById("statusPulse");
+        badge.className = "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-100 text-gray-500 border border-gray-200 font-semibold";
+        text.textContent = "連線重試中";
+        dot.className = "relative inline-flex rounded-full h-2 w-2 bg-gray-400";
+        pulse.className = "hidden";
       }
     }
 
     function handleStatusUpdate(data) {
       currentStatus = { ...currentStatus, ...data };
 
-      // 更新頂部最後更新時間
-      const lastUpdateEl = document.getElementById("lastUpdatedTime");
-      if (data.updated_at && data.updated_at !== "尚未連線") {
-        lastUpdateEl.textContent = data.updated_at;
-      } else {
-        const now = new Date();
-        lastUpdateEl.textContent = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}`;
-      }
-
-      // 更新 OLED 時鐘
       const now = new Date();
-      document.getElementById("oledClock").textContent = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}`;
+      const clock = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}`;
+      document.getElementById("oledClock").textContent = clock;
 
-      // 更新四大感測數據卡片
+      const updatedEl = document.getElementById("lastUpdatedTime");
+      updatedEl.textContent = (data.updated_at && data.updated_at !== "尚未連線") ? data.updated_at : clock;
+
       updateSensorCards(currentStatus);
-
-      // 更新 OLED 機器人表情與狀態
       updateRobotEmoticon(currentStatus);
-
-      // 更新頂部系統狀態標籤與燈號
       updateSystemStatusBadge(currentStatus);
-
-      // 檢查水箱水量與強制澆水按鈕狀態
       updateWaterPumpControls(currentStatus);
-
-      // 自動刷新 AI 提示詞組裝預覽
       updateAssembledPromptPreview();
     }
 
-    function handleConnectionError(msg) {
-      const statusBadge = document.getElementById("statusBadge");
-      const statusText = document.getElementById("statusText");
-      const statusDot = document.getElementById("statusDot");
-      const statusPulse = document.getElementById("statusPulse");
-
-      statusBadge.className = "flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-800/80 border border-slate-700 text-slate-400 font-semibold shadow-sm";
-      statusText.textContent = "連線重試中...";
-      statusDot.className = "relative inline-flex rounded-full h-2.5 w-2.5 bg-slate-500";
-      statusPulse.className = "hidden";
-    }
-
-    // ==================== 2. UPDATE SENSOR CARDS ====================
+    // ==================== 2. SENSOR CARDS ====================
     function updateSensorCards(s) {
-      // 1. 土壤濕度
-      const soilVal = typeof s.soil_moisture === 'number' ? s.soil_moisture : parseFloat(s.soil_moisture) || 0;
-      document.getElementById("soilMoistureVal").textContent = soilVal.toFixed(0);
+      // Soil Moisture
+      const soil = Number(s.soil_moisture) || 0;
+      document.getElementById("soilMoistureVal").textContent = soil.toFixed(0);
       const soilBar = document.getElementById("soilMoistureBar");
-      soilBar.style.width = `${Math.min(100, Math.max(0, soilVal))}%`;
-
+      soilBar.style.width = `${Math.min(100, Math.max(0, soil))}%`;
       const soilTag = document.getElementById("soilMoistureTag");
-      if (soilVal < 30) {
-        soilTag.className = "px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-300 font-bold border border-rose-500/30 animate-pulse";
-        soilTag.textContent = "⚠️ 乾燥警戒 (需澆水)";
-        soilBar.className = "h-full bg-gradient-to-r from-rose-500 to-amber-500 rounded-full transition-all duration-700 progress-glow";
-      } else if (soilVal <= 75) {
-        soilTag.className = "px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 font-medium border border-emerald-500/30";
-        soilTag.textContent = "✅ 濕度適中 (理想生長)";
-        soilBar.className = "h-full bg-gradient-to-r from-emerald-500 to-teal-400 rounded-full transition-all duration-700 progress-glow";
+
+      if (soil < 35) {
+        soilBar.className = "h-full bg-rose-500 rounded-full transition-all duration-500";
+        soilTag.className = "text-[11px] font-semibold text-rose-700 bg-rose-50 px-2.5 py-1 rounded-lg w-fit";
+        soilTag.textContent = "乾燥警戒 (<35%)";
+      } else if (soil <= 75) {
+        soilBar.className = "h-full bg-emerald-500 rounded-full transition-all duration-500";
+        soilTag.className = "text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg w-fit";
+        soilTag.textContent = "濕度適中";
       } else {
-        soilTag.className = "px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-300 font-medium border border-cyan-500/30";
-        soilTag.textContent = "💧 水分充沛 (含水量高)";
-        soilBar.className = "h-full bg-gradient-to-r from-teal-400 to-cyan-500 rounded-full transition-all duration-700 progress-glow";
+        soilBar.className = "h-full bg-sky-500 rounded-full transition-all duration-500";
+        soilTag.className = "text-[11px] font-semibold text-sky-700 bg-sky-50 px-2.5 py-1 rounded-lg w-fit";
+        soilTag.textContent = "水分充沛";
       }
 
-      // 2. 環境氣溫
-      const tempVal = typeof s.temperature === 'number' ? s.temperature : parseFloat(s.temperature) || 0;
-      document.getElementById("temperatureVal").textContent = tempVal.toFixed(1);
-      const tempBar = document.getElementById("temperatureBar");
-      const tempPercent = Math.min(100, Math.max(0, (tempVal / 45) * 100));
-      tempBar.style.width = `${tempPercent}%`;
-
+      // Temperature
+      const temp = Number(s.temperature) || 0;
+      document.getElementById("temperatureVal").textContent = temp.toFixed(1);
+      document.getElementById("temperatureBar").style.width = `${Math.min(100, Math.max(0, (temp / 45) * 100))}%`;
       const tempTag = document.getElementById("temperatureTag");
-      if (tempVal > 32) {
-        tempTag.className = "px-2.5 py-1 rounded-lg bg-amber-500/25 text-amber-300 font-bold border border-amber-500/40 animate-pulse";
-        tempTag.textContent = "🔥 高溫避險暫緩中 (>32°C)";
-      } else if (tempVal >= 20) {
-        tempTag.className = "px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 font-medium border border-emerald-500/30";
-        tempTag.textContent = "🌱 氣溫適宜 (20~30°C)";
+      if (temp > 32) {
+        tempTag.className = "text-[11px] font-semibold text-amber-800 bg-amber-100 px-2.5 py-1 rounded-lg w-fit";
+        tempTag.textContent = "高溫避險 (>32°C)";
       } else {
-        tempTag.className = "px-2.5 py-1 rounded-lg bg-cyan-500/15 text-cyan-300 font-medium border border-cyan-500/30";
-        tempTag.textContent = "❄️ 涼爽偏低 (<20°C)";
+        tempTag.className = "text-[11px] font-semibold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-lg w-fit";
+        tempTag.textContent = temp >= 18 ? "氣溫適宜" : "偏涼";
       }
 
-      // 3. 空氣濕度
-      const humiVal = typeof s.air_humidity === 'number' ? s.air_humidity : parseFloat(s.air_humidity) || 0;
-      document.getElementById("humidityVal").textContent = humiVal.toFixed(0);
-      const humiBar = document.getElementById("humidityBar");
-      humiBar.style.width = `${Math.min(100, Math.max(0, humiVal))}%`;
-
+      // Air Humidity
+      const humi = Number(s.air_humidity) || 0;
+      document.getElementById("humidityVal").textContent = humi.toFixed(0);
+      document.getElementById("humidityBar").style.width = `${Math.min(100, Math.max(0, humi))}%`;
       const humiTag = document.getElementById("humidityTag");
-      if (humiVal < 40) {
-        humiTag.textContent = "🏜️ 空氣偏乾 (易蒸散)";
-      } else if (humiVal <= 70) {
-        humiTag.textContent = "🌿 舒適適宜 (40~70%)";
-      } else {
-        humiTag.textContent = "🌫️ 濕度偏高 (防通風不良)";
-      }
+      humiTag.textContent = humi < 40 ? "空氣偏乾" : humi <= 75 ? "舒適區間" : "濕度偏高";
 
-      // 4. 日照光照狀態
+      // Light & Water
       const lightStr = s.light_level || "正常日照";
       document.getElementById("lightLevelVal").textContent = lightStr;
-      const lightIcon = document.getElementById("lightIcon");
-      if (lightStr.includes("強烈") || lightStr.includes("強")) {
-        lightIcon.className = "fa-solid fa-sun text-base text-amber-400 animate-spin-slow";
-      } else if (lightStr.includes("暗") || lightStr.includes("夜")) {
-        lightIcon.className = "fa-solid fa-moon text-base text-indigo-300";
-      } else {
-        lightIcon.className = "fa-solid fa-cloud-sun text-base text-yellow-300 animate-pulse";
-      }
-
-      // 水箱狀態小標籤
-      const waterOkTag = document.getElementById("waterOkTag");
+      const waterTag = document.getElementById("waterOkTag");
       if (s.water_ok === false) {
-        waterOkTag.className = "px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-300 font-bold border border-rose-500/40 animate-pulse";
-        waterOkTag.textContent = "⚠️ 水箱缺水 (見底)";
+        waterTag.className = "text-[11px] font-semibold text-rose-700 bg-rose-50 px-2.5 py-1 rounded-lg w-fit";
+        waterTag.textContent = "⚠️ 水箱缺水";
       } else {
-        waterOkTag.className = "px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 font-medium border border-emerald-500/30";
-        waterOkTag.textContent = "✅ 水箱存水正常";
+        waterTag.className = "text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg w-fit";
+        waterTag.textContent = "水箱存水正常";
       }
     }
 
-    // ==================== 3. OLED ROBOT EMOTICON & DYNAMIC STATUS ====================
+    // ==================== 3. OLED & STATUS ====================
     function updateRobotEmoticon(s) {
       const faceEl = document.getElementById("robotFace");
       const nameEl = document.getElementById("robotStateName");
       const descEl = document.getElementById("robotDesc");
       const guardPill = document.getElementById("guardPill");
-      const pumpStatePill = document.getElementById("pumpStatePill");
+      const pumpPill = document.getElementById("pumpStatePill");
 
-      // 水泵狀態反饋
       if (s.force_pump || isWaitingPump) {
-        pumpStatePill.className = "text-cyan-400 font-bold mt-0.5 animate-pulse";
-        pumpStatePill.textContent = "💧 澆水致動";
+        pumpPill.className = "px-2.5 py-1 rounded-lg bg-sky-50 text-sky-700 text-xs font-semibold";
+        pumpPill.textContent = "滴灌執行中";
       } else {
-        pumpStatePill.className = "text-slate-300 font-bold mt-0.5";
-        pumpStatePill.textContent = "待命待機";
+        pumpPill.className = "px-2.5 py-1 rounded-lg bg-gray-100 text-gray-600 text-xs font-semibold";
+        pumpPill.textContent = "待命中";
       }
 
-      // 表情狀態決策 (五大狀態機)
       if (s.water_ok === false) {
         faceEl.textContent = "( X _ X )";
-        faceEl.className = "text-4xl sm:text-5xl font-black font-mono tracking-widest text-rose-400 oled-glow animate-pulse";
-        nameEl.textContent = "缺水暈眩 (防乾燒鎖死)";
-        nameEl.className = "text-base font-bold mt-2 text-rose-300 font-sans tracking-wide";
-        descEl.textContent = "水箱見底！馬達已強制鎖死保護，請加水！";
-        guardPill.className = "text-rose-400 font-bold mt-0.5";
-        guardPill.textContent = "缺水鎖死";
+        faceEl.className = "text-3xl font-bold tracking-widest text-rose-400";
+        nameEl.textContent = "缺水暈眩";
+        nameEl.className = "text-xs font-semibold text-rose-300 mt-2 font-sans";
+        descEl.textContent = "水箱見底！馬達已強制鎖死";
+        guardPill.textContent = "缺水鎖死中";
+        guardPill.className = "font-semibold text-rose-600";
       } else if (s.temperature > 32) {
         faceEl.textContent = "( ;' 0 ')";
-        faceEl.className = "text-4xl sm:text-5xl font-black font-mono tracking-widest text-amber-400 oled-glow animate-float";
-        nameEl.textContent = "高溫流汗 (烈日避險暫緩)";
-        nameEl.className = "text-base font-bold mt-2 text-amber-300 font-sans tracking-wide";
-        descEl.textContent = "環境氣溫 > 32°C，延後澆水以防盆土悶熱爛根";
-        guardPill.className = "text-amber-400 font-bold mt-0.5";
-        guardPill.textContent = "高溫避險";
+        faceEl.className = "text-3xl font-bold tracking-widest text-amber-400";
+        nameEl.textContent = "高溫流汗";
+        nameEl.className = "text-xs font-semibold text-amber-300 mt-2 font-sans";
+        descEl.textContent = "超過 32°C 暫緩澆水防悶根";
+        guardPill.textContent = "高溫避險中";
+        guardPill.className = "font-semibold text-amber-600";
       } else if (s.soil_moisture < 35) {
         faceEl.textContent = "( > _ < )";
-        faceEl.className = "text-4xl sm:text-5xl font-black font-mono tracking-widest text-blue-400 oled-glow animate-bounce";
-        nameEl.textContent = "口渴哭泣 (水分不足)";
-        nameEl.className = "text-base font-bold mt-2 text-blue-300 font-sans tracking-wide";
-        descEl.textContent = "土壤過於乾旱 (<35%)，等待自動或手動補水";
-        guardPill.className = "text-blue-400 font-bold mt-0.5";
-        guardPill.textContent = "符合補水";
+        faceEl.className = "text-3xl font-bold tracking-widest text-sky-400";
+        nameEl.textContent = "口渴哭泣";
+        nameEl.className = "text-xs font-semibold text-sky-300 mt-2 font-sans";
+        descEl.textContent = "土壤乾燥 (<35%)，等待補水";
+        guardPill.textContent = "建議補水";
+        guardPill.className = "font-semibold text-sky-600";
       } else {
         faceEl.textContent = "( ^ ▽ ^ )";
-        faceEl.className = "text-4xl sm:text-5xl font-black font-mono tracking-widest text-emerald-400 oled-glow animate-float";
-        nameEl.textContent = "植物成長愉悅中";
-        nameEl.className = "text-base font-bold mt-2 text-emerald-300 font-sans tracking-wide";
-        descEl.textContent = "水箱正常、溫濕度適宜，光合作用旺盛";
-        guardPill.className = "text-emerald-400 font-bold mt-0.5";
-        guardPill.textContent = "雙重防護";
+        faceEl.className = "text-3xl font-bold tracking-widest text-emerald-400";
+        nameEl.textContent = "正常愉悅";
+        nameEl.className = "text-xs font-semibold text-emerald-300 mt-2 font-sans";
+        descEl.textContent = "存水充足、溫濕度適宜";
+        guardPill.textContent = "雙重防護中";
+        guardPill.className = "font-semibold text-emerald-600";
       }
     }
 
-    // ==================== 4. SYSTEM STATUS BADGE & BANNER ====================
     function updateSystemStatusBadge(s) {
       const badge = document.getElementById("statusBadge");
       const text = document.getElementById("statusText");
@@ -1227,177 +752,127 @@
       const banner = document.getElementById("waterShortageBanner");
 
       if (s.water_ok === false) {
-        // 缺水鎖死
-        badge.className = "flex items-center gap-2 px-3 py-1.5 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-300 font-semibold shadow-sm";
+        badge.className = "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 font-semibold";
         text.textContent = "儲水箱缺水鎖死";
-        dot.className = "relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500";
+        dot.className = "relative inline-flex rounded-full h-2 w-2 bg-rose-500";
         pulse.className = "animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75";
         banner.classList.remove("hidden");
       } else if (s.temperature > 32) {
-        // 高溫避險
-        badge.className = "flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-300 font-semibold shadow-sm";
+        badge.className = "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 font-semibold";
         text.textContent = "高溫避險暫緩";
-        dot.className = "relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500";
+        dot.className = "relative inline-flex rounded-full h-2 w-2 bg-amber-500";
         pulse.className = "animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75";
         banner.classList.add("hidden");
       } else {
-        // 正常運作中
-        badge.className = "flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 font-semibold shadow-sm";
-        text.textContent = s.system_status && s.system_status !== "待機中" ? s.system_status : "正常運作中";
-        dot.className = "relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500";
+        badge.className = "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold";
+        text.textContent = (s.system_status && s.system_status !== "待機中") ? s.system_status : "正常運作中";
+        dot.className = "relative inline-flex rounded-full h-2 w-2 bg-emerald-500";
         pulse.className = "animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75";
         banner.classList.add("hidden");
       }
     }
 
-    // ==================== 5. REMOTE MANUAL PUMP CONTROL: POST /api/pump ====================
+    // ==================== 4. PUMP CONTROL POST /api/pump ====================
     function updateWaterPumpControls(s) {
       const btn = document.getElementById("pumpActionBtn");
       const btnText = document.getElementById("pumpBtnText");
       const btnIcon = document.getElementById("pumpBtnIcon");
       const spinner = document.getElementById("pumpBtnSpinner");
       const feedback = document.getElementById("pumpFeedbackText");
-      const countdown = document.getElementById("pumpCountdown");
 
-      // 狀況 A: 水箱缺水 (water_ok === false) -> 按鈕鎖死反灰
       if (s.water_ok === false) {
         btn.disabled = true;
-        btn.className = "w-full relative overflow-hidden rounded-2xl p-4 sm:p-5 bg-slate-800 text-slate-500 font-bold text-base sm:text-lg border border-slate-700 cursor-not-allowed opacity-60 flex items-center justify-center gap-3";
-        btnText.textContent = "⛔ 儲水箱缺水，已強制鎖死馬達";
+        btn.className = "w-full py-4 px-5 rounded-2xl bg-gray-200 text-gray-400 font-bold text-base cursor-not-allowed flex items-center justify-center gap-2.5";
+        btnText.textContent = "儲水箱缺水，馬達已鎖死";
+        btnIcon.classList.remove("hidden");
         btnIcon.innerHTML = '<i class="fa-solid fa-lock"></i>';
         spinner.classList.add("hidden");
-        feedback.innerHTML = '<span class="text-rose-400">⚠️ 儲水箱無水，防乾燒機制生效中，請加水後自動解鎖</span>';
-        countdown.textContent = "";
+        feedback.textContent = "水箱見底中，加水後自動恢復澆水功能";
         isWaitingPump = false;
         return;
       }
 
-      // 狀況 B: 正在排程或 ESP32 正在執行澆水 (force_pump === true 或 isWaitingPump)
       if (s.force_pump || isWaitingPump) {
         btn.disabled = true;
-        btn.className = "w-full relative overflow-hidden rounded-2xl p-4 sm:p-5 bg-gradient-to-r from-cyan-600 via-teal-600 to-cyan-500 text-white font-extrabold text-base sm:text-lg border border-cyan-400/40 shadow-xl shadow-cyan-950/60 flex items-center justify-center gap-3 animate-pulse";
+        btn.className = "w-full py-4 px-5 rounded-2xl bg-sky-600 text-white font-bold text-base flex items-center justify-center gap-2.5 opacity-90";
         btnText.textContent = "指令已排程，等待 ESP32 執行中...";
         btnIcon.classList.add("hidden");
         spinner.classList.remove("hidden");
-        feedback.innerHTML = '<span class="text-cyan-300">💧 指令已送達 Cloudflare 邊緣，等待 ESP32 領取並滴灌 3 秒...</span>';
-        countdown.textContent = "執行中";
+        feedback.textContent = "已傳送指令至雲端，等待硬體執行完畢後自動恢復";
         return;
       }
 
-      // 狀況 C: 恢復就緒正常狀態 (force_pump === false)
       if (isWaitingPump && !s.force_pump) {
-        // 剛剛完成澆水
         isWaitingPump = false;
-        showToast("💧 ESP32 澆水指令已完成執行！", "success");
-        playTone(880, 'sine', 0.2);
-        triggerConfetti();
+        showToast("💧 ESP32 已完成 3 秒滴灌！", "success");
       }
 
-      // 正常按鈕狀態
       btn.disabled = false;
-      btn.className = "w-full relative group overflow-hidden rounded-2xl p-4 sm:p-5 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-500 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold text-base sm:text-lg shadow-xl shadow-emerald-950/60 border border-emerald-400/40 transition-all duration-300 transform active:scale-[0.99] flex items-center justify-center gap-3";
-      btnText.textContent = "🌱 手動一鍵強制澆水 (3秒微調滴灌)";
+      btn.className = "w-full py-4 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-base shadow-sm transition-all flex items-center justify-center gap-2.5";
+      btnText.textContent = "🌱 手動一鍵強制澆水 (3秒)";
       btnIcon.classList.remove("hidden");
-      btnIcon.innerHTML = '<i class="fa-solid fa-faucet-drip text-xl group-hover:rotate-12 transition-transform"></i>';
+      btnIcon.innerHTML = '<i class="fa-solid fa-faucet-drip text-lg"></i>';
       spinner.classList.add("hidden");
-      feedback.textContent = "系統就緒，點擊可立即發送澆水訊號";
-      countdown.textContent = "";
+      feedback.textContent = "系統就緒，點擊按鈕將排程 ESP32 滴灌 3 秒";
     }
 
     async function triggerManualPump() {
       if (currentStatus.water_ok === false) {
-        showToast("❌ 儲水箱缺水，為保護抽水馬達已禁止澆水！", "error");
-        playTone(200, 'sawtooth', 0.3);
+        showToast("儲水箱缺水，禁止澆水", "error");
         return;
       }
-
       isWaitingPump = true;
-      playTone(523.25, 'triangle', 0.15);
-
-      const btn = document.getElementById("pumpActionBtn");
-      const btnText = document.getElementById("pumpBtnText");
-      const btnIcon = document.getElementById("pumpBtnIcon");
-      const spinner = document.getElementById("pumpBtnSpinner");
-      const feedback = document.getElementById("pumpFeedbackText");
-
-      btn.disabled = true;
-      btnText.textContent = "指令已排程，等待 ESP32 執行中...";
-      btnIcon.classList.add("hidden");
-      spinner.classList.remove("hidden");
-      feedback.innerHTML = '<span class="text-cyan-300">⏳ 正在向 Cloudflare Worker 發送 POST /api/pump...</span>';
+      updateWaterPumpControls({ ...currentStatus, force_pump: true });
 
       try {
-        const response = await fetch(`${API_BASE}/api/pump`, {
+        const res = await fetch(`${API_BASE}/api/pump`, {
           method: "POST",
           headers: { "Content-Type": "application/json" }
         });
-
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
-        }
-
-        const resData = await response.json();
-        showToast("🌱 澆水指令已排程！ESP32 即將啟動 3 秒滴灌", "success");
-        playTone(659.25, 'sine', 0.2);
-
-        // 立即向伺服器重新確認一次狀態
-        setTimeout(fetchStatus, 800);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        showToast("🌱 已排程澆水指令，等待 ESP32 執行", "success");
+        setTimeout(fetchStatus, 1000);
       } catch (err) {
-        console.error("觸發手動澆水失敗:", err);
-        showToast(`發送澆水指令失敗: ${err.message}`, "error");
+        showToast(`指令發送失敗: ${err.message}`, "error");
         isWaitingPump = false;
         updateWaterPumpControls(currentStatus);
       }
     }
 
-    // ==================== 6. HISTORICAL CHART: GET /api/history ====================
+    // ==================== 5. HISTORY CHART ====================
     async function fetchHistory() {
       try {
-        const response = await fetch(`${API_BASE}/api/history`, {
+        const res = await fetch(`${API_BASE}/api/history`, {
           method: "GET",
           headers: { "Accept": "application/json" }
         });
-
-        if (!response.ok) {
-          throw new Error(`HTTP Error: ${response.status}`);
-        }
-
-        const data = await response.json();
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
         if (Array.isArray(data) && data.length > 0) {
           historyData = data;
-        } else {
-          // 若 API 回傳空陣列（硬體剛開機尚未累積歷史時），基於當前感測值生成合理之近期時序以防圖表空白
-          if (historyData.length === 0) {
-            historyData = generateInitialHistoricalPoints(currentStatus);
-          }
+        } else if (historyData.length === 0) {
+          historyData = generateFallbackHistory(currentStatus);
         }
         updateChartDisplay();
       } catch (err) {
-        console.warn("載入歷史趨勢失敗:", err);
         if (historyData.length === 0) {
-          historyData = generateInitialHistoricalPoints(currentStatus);
+          historyData = generateFallbackHistory(currentStatus);
           updateChartDisplay();
         }
       }
     }
 
-    function generateInitialHistoricalPoints(base) {
+    function generateFallbackHistory(base) {
       const list = [];
       const now = Date.now();
-      const points = 12;
-      for (let i = points; i >= 0; i--) {
-        const t = new Date(now - i * 60 * 1000);
-        const timeStr = `${t.getHours().toString().padStart(2, '0')}:${t.getMinutes().toString().padStart(2, '0')}`;
-        // 產生微幅自然波動
-        const m = Math.max(10, Math.min(95, (base.soil_moisture || 50) + Math.sin(i * 0.8) * 3));
-        const temp = Math.max(15, Math.min(40, (base.temperature || 26.5) + Math.cos(i * 0.6) * 0.8));
-        const h = Math.max(20, Math.min(95, (base.air_humidity || 60) + Math.sin(i * 0.5) * 2));
-
+      for (let i = 10; i >= 0; i--) {
+        const t = new Date(now - i * 60000);
+        const label = `${t.getHours().toString().padStart(2, '0')}:${t.getMinutes().toString().padStart(2, '0')}`;
         list.push({
-          created_at: timeStr,
-          soil_moisture: parseFloat(m.toFixed(1)),
-          temperature: parseFloat(temp.toFixed(1)),
-          air_humidity: parseFloat(h.toFixed(1))
+          created_at: label,
+          soil_moisture: Number(((base.soil_moisture || 50) + Math.sin(i * 0.6) * 2).toFixed(1)),
+          temperature: Number(((base.temperature || 26.5) + Math.cos(i * 0.5) * 0.5).toFixed(1)),
+          air_humidity: Number(((base.air_humidity || 60) + Math.sin(i * 0.4) * 1.5).toFixed(1))
         });
       }
       return list;
@@ -1405,20 +880,6 @@
 
     function initChart() {
       const ctx = document.getElementById("telemetryChart").getContext("2d");
-
-      // 建立美麗的漸層填色
-      const gradientSoil = ctx.createLinearGradient(0, 0, 0, 300);
-      gradientSoil.addColorStop(0, "rgba(16, 185, 129, 0.4)");
-      gradientSoil.addColorStop(1, "rgba(16, 185, 129, 0.0)");
-
-      const gradientTemp = ctx.createLinearGradient(0, 0, 0, 300);
-      gradientTemp.addColorStop(0, "rgba(245, 158, 11, 0.35)");
-      gradientTemp.addColorStop(1, "rgba(245, 158, 11, 0.0)");
-
-      const gradientHumi = ctx.createLinearGradient(0, 0, 0, 300);
-      gradientHumi.addColorStop(0, "rgba(6, 182, 212, 0.35)");
-      gradientHumi.addColorStop(1, "rgba(6, 182, 212, 0.0)");
-
       chartInstance = new Chart(ctx, {
         type: "line",
         data: {
@@ -1427,40 +888,34 @@
             {
               label: "土壤含水率 (%)",
               data: [],
-              borderColor: "#10b981",
-              backgroundColor: gradientSoil,
+              borderColor: "#10B981",
+              backgroundColor: "rgba(16, 185, 129, 0.08)",
               fill: true,
-              tension: 0.4,
-              borderWidth: 2.5,
-              pointRadius: 3,
-              pointHoverRadius: 6,
-              pointBackgroundColor: "#10b981",
+              tension: 0.35,
+              borderWidth: 2,
+              pointRadius: 2.5,
               yAxisID: "y"
             },
             {
               label: "環境氣溫 (°C)",
               data: [],
-              borderColor: "#f59e0b",
-              backgroundColor: gradientTemp,
-              fill: true,
-              tension: 0.4,
-              borderWidth: 2.5,
-              pointRadius: 3,
-              pointHoverRadius: 6,
-              pointBackgroundColor: "#f59e0b",
+              borderColor: "#F59E0B",
+              backgroundColor: "rgba(245, 158, 11, 0.06)",
+              fill: false,
+              tension: 0.35,
+              borderWidth: 2,
+              pointRadius: 2.5,
               yAxisID: "y1"
             },
             {
               label: "空氣濕度 (%)",
               data: [],
-              borderColor: "#06b6d4",
-              backgroundColor: gradientHumi,
-              fill: true,
-              tension: 0.4,
-              borderWidth: 2.5,
-              pointRadius: 3,
-              pointHoverRadius: 6,
-              pointBackgroundColor: "#06b6d4",
+              borderColor: "#0EA5E9",
+              backgroundColor: "rgba(14, 165, 233, 0.06)",
+              fill: false,
+              tension: 0.35,
+              borderWidth: 2,
+              pointRadius: 2.5,
               yAxisID: "y"
             }
           ]
@@ -1468,47 +923,29 @@
         options: {
           responsive: true,
           maintainAspectRatio: false,
-          interaction: {
-            mode: "index",
-            intersect: false
-          },
+          interaction: { mode: "index", intersect: false },
           plugins: {
-            legend: {
-              display: false // 自訂在下方
-            },
+            legend: { display: false },
             tooltip: {
-              backgroundColor: "rgba(15, 23, 42, 0.95)",
-              titleColor: "#f8fafc",
-              bodyColor: "#cbd5e1",
-              borderColor: "rgba(255, 255, 255, 0.1)",
-              borderWidth: 1,
-              padding: 12,
-              boxPadding: 6,
-              usePointStyle: true,
-              callbacks: {
-                label: function(context) {
-                  let unit = context.datasetIndex === 1 ? " °C" : " %";
-                  return ` ${context.dataset.label}: ${context.parsed.y}${unit}`;
-                }
-              }
+              backgroundColor: "#111827",
+              titleColor: "#F9FAFB",
+              bodyColor: "#E5E7EB",
+              padding: 10,
+              cornerRadius: 10
             }
           },
           scales: {
             x: {
-              grid: { color: "rgba(255, 255, 255, 0.05)" },
-              ticks: { color: "#94a3b8", font: { family: "JetBrains Mono", size: 11 } }
+              grid: { display: false },
+              ticks: { color: "#6B7280", font: { family: "JetBrains Mono", size: 11 } }
             },
             y: {
               type: "linear",
               position: "left",
               min: 0,
               max: 100,
-              grid: { color: "rgba(255, 255, 255, 0.05)" },
-              ticks: {
-                color: "#10b981",
-                font: { family: "JetBrains Mono", size: 11 },
-                callback: (val) => `${val}%`
-              }
+              grid: { color: "#F3F4F6" },
+              ticks: { color: "#6B7280", font: { family: "JetBrains Mono", size: 11 }, callback: v => `${v}%` }
             },
             y1: {
               type: "linear",
@@ -1516,11 +953,7 @@
               min: 10,
               max: 45,
               grid: { drawOnChartArea: false },
-              ticks: {
-                color: "#f59e0b",
-                font: { family: "JetBrains Mono", size: 11 },
-                callback: (val) => `${val}°C`
-              }
+              ticks: { color: "#D97706", font: { family: "JetBrains Mono", size: 11 }, callback: v => `${v}°C` }
             }
           }
         }
@@ -1529,130 +962,76 @@
 
     function updateChartDisplay() {
       if (!chartInstance) return;
-
-      const labels = historyData.map(item => {
+      chartInstance.data.labels = historyData.map(item => {
         if (!item.created_at) return "--:--";
         if (item.created_at.includes(" ")) {
-          const parts = item.created_at.split(" ");
-          return parts[1] ? parts[1].substring(0, 5) : item.created_at;
+          const p = item.created_at.split(" ");
+          return p[1] ? p[1].substring(0, 5) : item.created_at;
         }
         return item.created_at.substring(0, 5);
       });
 
-      const soils = historyData.map(i => i.soil_moisture ?? 0);
-      const temps = historyData.map(i => i.temperature ?? 0);
-      const humis = historyData.map(i => i.air_humidity ?? 0);
+      chartInstance.data.datasets[0].data = historyData.map(i => i.soil_moisture ?? 0);
+      chartInstance.data.datasets[1].data = historyData.map(i => i.temperature ?? 0);
+      chartInstance.data.datasets[2].data = historyData.map(i => i.air_humidity ?? 0);
 
-      chartInstance.data.labels = labels;
-
-      if (currentChartMetric === 'all') {
-        chartInstance.data.datasets[0].hidden = false;
-        chartInstance.data.datasets[1].hidden = false;
-        chartInstance.data.datasets[2].hidden = false;
-      } else if (currentChartMetric === 'soil') {
-        chartInstance.data.datasets[0].hidden = false;
-        chartInstance.data.datasets[1].hidden = true;
-        chartInstance.data.datasets[2].hidden = true;
-      } else if (currentChartMetric === 'temp') {
-        chartInstance.data.datasets[0].hidden = true;
-        chartInstance.data.datasets[1].hidden = false;
-        chartInstance.data.datasets[2].hidden = true;
-      } else if (currentChartMetric === 'humi') {
-        chartInstance.data.datasets[0].hidden = true;
-        chartInstance.data.datasets[1].hidden = true;
-        chartInstance.data.datasets[2].hidden = false;
-      }
-
-      chartInstance.data.datasets[0].data = soils;
-      chartInstance.data.datasets[1].data = temps;
-      chartInstance.data.datasets[2].data = humis;
+      chartInstance.data.datasets[0].hidden = !(currentChartMetric === 'all' || currentChartMetric === 'soil');
+      chartInstance.data.datasets[1].hidden = !(currentChartMetric === 'all' || currentChartMetric === 'temp');
+      chartInstance.data.datasets[2].hidden = !(currentChartMetric === 'all' || currentChartMetric === 'humi');
 
       chartInstance.update();
-
-      document.getElementById("chartHistoryCount").textContent = `已加載 ${historyData.length} 筆時序紀錄`;
+      document.getElementById("chartHistoryCount").textContent = `${historyData.length} 筆資料`;
     }
 
     function setChartMetric(metric) {
       currentChartMetric = metric;
-
-      const tabs = ['all', 'soil', 'temp', 'humi'];
-      tabs.forEach(t => {
+      ['all', 'soil', 'temp', 'humi'].forEach(t => {
         const el = document.getElementById(`chartTab${t.charAt(0).toUpperCase() + t.slice(1)}`);
-        if (t === metric) {
-          el.className = "px-3 py-1.5 rounded-lg bg-emerald-600/30 text-emerald-300 font-semibold border border-emerald-500/40 transition-all";
-        } else {
-          el.className = "px-3 py-1.5 rounded-lg text-slate-400 hover:text-white transition-all";
-        }
+        el.className = (t === metric)
+          ? "px-2.5 py-1 rounded-lg bg-white text-gray-900 font-semibold shadow-sm"
+          : "px-2.5 py-1 rounded-lg text-gray-500 hover:text-gray-900";
       });
-
-      playTone(750, 'sine', 0.08);
       updateChartDisplay();
     }
 
-    // ==================== 7. AI HORTICULTURAL CONSULTANT ====================
+    // ==================== 6. AI CONSULTANT ====================
     function selectPlantPreset(name) {
       document.getElementById("plantNameInput").value = name;
-      playTone(600, 'sine', 0.05);
-      updateAssembledPromptPreview();
-    }
-
-    function selectQuestionPreset(q) {
-      document.getElementById("plantQuestionInput").value = q;
-      playTone(650, 'sine', 0.05);
       updateAssembledPromptPreview();
     }
 
     function buildTelemetryPrompt() {
       const plant = document.getElementById("plantNameInput").value.trim() || "薄荷";
-      const userQ = document.getElementById("plantQuestionInput").value.trim() || "目前生長狀況診斷與照護建議";
-      
-      const moisture = currentStatus.soil_moisture;
-      const temp = currentStatus.temperature;
-      const humidity = currentStatus.air_humidity;
-      const light = currentStatus.light_level || "正常日照";
-      const waterOk = currentStatus.water_ok ? "存水正常充沛" : "水箱缺水見底（防乾燒鎖死中）";
-      const statusText = currentStatus.system_status || "正常運作中";
+      const q = document.getElementById("plantQuestionInput").value.trim() || "請評估目前環境是否適合生長與是否需要澆水";
+      const s = currentStatus;
+      return `【植物照護診斷】
+植物品種：${plant}
+問題：${q}
 
-      return `【植物智慧診斷諮詢請求】
-🌿 植物品種：${plant}
-❓ 使用者諮詢問題：${userQ}
+【即時感測數據】
+• 土壤含水率：${s.soil_moisture}%
+• 環境氣溫：${s.temperature}°C
+• 空氣相對濕度：${s.air_humidity}%
+• 日照狀態：${s.light_level || "正常日照"}
+• 水箱狀態：${s.water_ok ? "正常" : "缺水鎖死"}
 
-📊【太陽能 AIoT 水箱即時感測數據】：
-• 土壤含水率：${moisture}%（電容式傳感器）
-• 環境氣溫：${temp}°C（高溫避險門檻：32°C）
-• 空氣相對濕度：${humidity}%
-• 日照光照強度：${light}
-• 水箱蓄水狀態：${waterOk}
-• 系統運作模式：太陽能 5.0V 綠能自給 / ${statusText}
-
-請作為專業植物生理學家與智慧園藝專家，依據以上即時感測數據，以親切專業口吻提供：
-1. 【生長狀態評估】：當前土壤濕度與溫濕度對此植物是否理想？
-2. 【精準澆水決策】：是否需要補水？若需要，建議幾天澆一次或多少毫升？
-3. 【環境調節建議】：在目前氣溫與日照條件下，擺放位置或通風應注意什麼？
-4. 【本週養護守則】：給種植者的實用建議。`;
+請依據上述數據提供：1.生長狀態評估 2.是否需要澆水 3.擺放與通風建議。`;
     }
 
     function updateAssembledPromptPreview() {
-      const previewEl = document.getElementById("assembledPromptPreview");
-      if (previewEl) {
-        previewEl.textContent = buildTelemetryPrompt();
-      }
+      const el = document.getElementById("assembledPromptPreview");
+      if (el) el.textContent = buildTelemetryPrompt();
     }
 
     function copyGeneratedPrompt() {
-      const text = buildTelemetryPrompt();
-      navigator.clipboard.writeText(text).then(() => {
-        showToast("📋 提示詞已複製至剪貼簿！可直接貼給 ChatGPT / Claude / Gemini", "success");
-        playTone(900, 'sine', 0.15);
-        const btnText = document.getElementById("copyPromptBtnText");
-        btnText.textContent = "✅ 已成功複製！";
-        setTimeout(() => { btnText.textContent = "一鍵複製診斷提示詞"; }, 2500);
-      }).catch(err => {
-        showToast("複製失敗，請手動複製", "error");
+      navigator.clipboard.writeText(buildTelemetryPrompt()).then(() => {
+        showToast("已複製包含即時數據的提問詞！", "success");
+        const el = document.getElementById("copyPromptBtnText");
+        el.textContent = "已複製！";
+        setTimeout(() => el.textContent = "複製提問詞", 2000);
       });
     }
 
-    // AI 生成診斷：優先調用已設定之 Gemini / OpenAI API Key，若無則呼叫內建高階專家規則庫
     async function generateAiDiagnosis() {
       const plant = document.getElementById("plantNameInput").value.trim() || "薄荷";
       const geminiKey = localStorage.getItem("PLANT_IOT_GEMINI_KEY") || "";
@@ -1667,354 +1046,151 @@
 
       btnIcon.classList.add("hidden");
       btnSpinner.classList.remove("hidden");
-      resContent.textContent = "⏳ 正在分析即時環境感測數據與植物生長特徵，請稍候...";
-      playTone(550, 'triangle', 0.1);
+      resContent.textContent = "分析中...";
 
       try {
         if (geminiKey) {
-          // 使用使用者提供的 Google Gemini API
-          engineTag.textContent = "Google Gemini 1.5 Flash";
-          resTitle.textContent = `Gemini AI 專家針對「${plant}」的診斷分析`;
-
-          const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiKey}`, {
+          engineTag.textContent = "Gemini AI";
+          resTitle.textContent = `${plant} · Gemini 診斷`;
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiKey}`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{
-                parts: [{ text: prompt }]
-              }],
-              generationConfig: {
-                temperature: 0.7,
-                maxOutputTokens: 800
-              }
-            })
+            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
           });
-
-          if (!response.ok) {
-            throw new Error(`Gemini API 回傳錯誤: HTTP ${response.status}`);
-          }
-
-          const resJson = await response.json();
-          const generatedText = resJson?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (generatedText) {
-            resContent.textContent = generatedText;
-            showToast("✨ Gemini AI 診斷報告生成成功！", "success");
-            playTone(880, 'sine', 0.2);
-            triggerConfetti();
-          } else {
-            throw new Error("Gemini 回傳結構為空");
-          }
-
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          resContent.textContent = data?.candidates?.[0]?.content?.parts?.[0]?.text || "無回傳內容";
         } else if (openaiKey) {
-          // 使用 OpenAI API
-          engineTag.textContent = "OpenAI GPT-4o-mini";
-          resTitle.textContent = `OpenAI 專家針對「${plant}」的診斷分析`;
-
-          const response = await fetch("https://api.openai.com/v1/chat/completions", {
+          engineTag.textContent = "OpenAI";
+          resTitle.textContent = `${plant} · OpenAI 診斷`;
+          const res = await fetch("https://api.openai.com/v1/chat/completions", {
             method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "Authorization": `Bearer ${openaiKey}`
-            },
+            headers: { "Content-Type": "application/json", "Authorization": `Bearer ${openaiKey}` },
             body: JSON.stringify({
               model: "gpt-4o-mini",
-              messages: [
-                { role: "system", content: "你是一位兼具植物生理學與 AIoT 智慧農業專長的園藝專家。" },
-                { role: "user", content: prompt }
-              ],
-              temperature: 0.7
+              messages: [{ role: "user", content: prompt }]
             })
           });
-
-          if (!response.ok) {
-            throw new Error(`OpenAI API 回傳錯誤: HTTP ${response.status}`);
-          }
-
-          const resJson = await response.json();
-          const answer = resJson?.choices?.[0]?.message?.content;
-          if (answer) {
-            resContent.textContent = answer;
-            showToast("✨ OpenAI 診斷報告生成成功！", "success");
-            playTone(880, 'sine', 0.2);
-            triggerConfetti();
-          } else {
-            throw new Error("OpenAI 回傳為空");
-          }
-
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          resContent.textContent = data?.choices?.[0]?.message?.content || "無回傳內容";
         } else {
-          // 使用內建智慧農藝專家系統 (Rule-based Botanical Expert Model)
-          engineTag.textContent = "內建農藝規則專家引擎";
-          resTitle.textContent = `智慧園藝專家針對「${plant}」的診斷報告`;
-
-          await new Promise(r => setTimeout(r, 600)); // 微妙流暢感
-
-          const report = generateLocalExpertReport(plant, currentStatus);
-          resContent.textContent = report;
-          showToast("🌿 內建農藝專家診斷完成！(可設定 Gemini Key 解鎖大模型)", "info");
-          playTone(700, 'sine', 0.2);
+          engineTag.textContent = "內建農藝專家";
+          resTitle.textContent = `${plant} · 專家診斷`;
+          resContent.textContent = generateLocalExpertReport(plant, currentStatus);
         }
       } catch (err) {
-        console.warn("AI 調用失敗，切換回內建專家模式:", err);
-        engineTag.textContent = "內建農藝專家引擎 (Fallback)";
-        resContent.textContent = `⚠️ 連線第三方 API 發生狀況 (${err.message})，已自動切換回內建專家庫：\n\n` + generateLocalExpertReport(plant, currentStatus);
-        showToast("已自動改用內建植物規則庫完成診斷", "warning");
+        engineTag.textContent = "內建專家 (備援)";
+        resContent.textContent = generateLocalExpertReport(plant, currentStatus);
       } finally {
         btnIcon.classList.remove("hidden");
         btnSpinner.classList.add("hidden");
       }
     }
 
-    // 內建植物學專家演算法
     function generateLocalExpertReport(plant, s) {
-      const moist = s.soil_moisture;
-      const temp = s.temperature;
-      const humi = s.air_humidity;
-      const light = s.light_level || "正常日照";
+      const m = Number(s.soil_moisture) || 0;
+      const t = Number(s.temperature) || 0;
+      const h = Number(s.air_humidity) || 0;
 
-      // 植物個別特性庫
-      const plantProfiles = {
-        "薄荷": { idealMoist: [50, 75], maxTemp: 32, note: "薄荷喜濕潤通風，水分蒸散極快，土壤乾透易枯焦。" },
-        "迷迭香": { idealMoist: [30, 50], maxTemp: 34, note: "迷迭香耐乾旱、怕盆土積水，澆水宜遵守「見乾見濕」原則。" },
-        "多肉植物": { idealMoist: [20, 40], maxTemp: 35, note: "多肉葉片儲水豐富，過度潮濕易導致爛莖，忌頻繁澆水。" },
-        "龜背芋": { idealMoist: [50, 70], maxTemp: 30, note: "龜背芋喜半陰與溫暖濕潤環境，葉面可適時噴霧增濕。" },
-        "虎尾蘭": { idealMoist: [25, 45], maxTemp: 35, note: "虎尾蘭極耐陰耐旱，寧乾勿濕，積水極易爛根。" },
-        "番茄苗": { idealMoist: [55, 75], maxTemp: 32, note: "茄科植物需充足光照與穩定供水，缺水易落花落果。" }
-      };
+      const moistMsg = m < 35
+        ? `• 土壤含水率 ${m}% 偏低，建議點擊「手動一鍵強制澆水」進行補水。`
+        : m > 75
+        ? `• 土壤含水率 ${m}% 偏高，暫時不要澆水，留意盆底排水與通風。`
+        : `• 土壤含水率 ${m}% 處於理想區間，維持目前自動化節奏即可。`;
 
-      const profile = plantProfiles[plant] || { idealMoist: [40, 70], maxTemp: 32, note: "該觀葉植物一般喜好疏鬆透氣、乾濕交替的介質環境。" };
+      const tempMsg = t > 32
+        ? `• 環境氣溫 ${t}°C 偏高，已觸發高溫避險，建議移至半遮蔭通風處。`
+        : `• 環境氣溫 ${t}°C 適宜 ${plant} 生長。`;
 
-      let moistDiag = "";
-      let wateringDecision = "";
-      if (moist < profile.idealMoist[0]) {
-        moistDiag = `💧【土壤含水量不足】：當前土壤濕度僅為 ${moist}%，低於${plant}的理想下限 (${profile.idealMoist[0]}%)，植株處於口渴缺水狀態。`;
-        wateringDecision = `👉 澆水建議：建議立即啟動「手動強制澆水 3 秒」微調補水，或進行一次透水。`;
-      } else if (moist > profile.idealMoist[1]) {
-        moistDiag = `⚠️【土壤含水飽和偏高】：當前土壤濕度高達 ${moist}%，略高於理想上限 (${profile.idealMoist[1]}%)。`;
-        wateringDecision = `👉 澆水建議：目前切勿繼續澆水！請暫停滴灌，加強盆底排水與通風，防止根系缺氧腐爛。`;
-      } else {
-        moistDiag = `✅【土壤含水量理想】：當前土壤濕度為 ${moist}%，完美坐落在${plant}的生長舒適區 (${profile.idealMoist[0]}% ~ ${profile.idealMoist[1]}%)。`;
-        wateringDecision = `👉 澆水建議：維持目前自動監控節奏，暫無需手動介入補水。`;
-      }
-
-      let tempDiag = "";
-      if (temp > profile.maxTemp) {
-        tempDiag = `🌡️【高溫警報】：當前氣溫 ${temp}°C 超過安全門檻，系統已正確啟動「高溫避險」。高溫下澆水易形成「水熱共存」悶熟根系，應暫緩補水並移至陰涼通風處。`;
-      } else if (temp < 18) {
-        tempDiag = `❄️【低溫提醒】：當前氣溫 ${temp}°C 偏低，植物蒸散代謝減緩，水分吸收變慢，應適當延長澆水週期。`;
-      } else {
-        tempDiag = `🌿【溫度適宜】：當前氣溫 ${temp}°C 是進行光合作用與養分累積的最佳溫度區間。`;
-      }
-
-      let humiDiag = "";
-      if (humi < 45) {
-        humiDiag = `🌫️【空氣乾燥】：相對濕度 ${humi}% 偏低，蒸散強烈，建議可適度在植株周遭噴灑葉面水霧。`;
-      } else {
-        humiDiag = `🌫️【空氣濕度適中】：相對濕度 ${humi}% 維持在健康生長區間。`;
-      }
-
-      return `🌿 診斷對象：【${plant}】\n` +
-             `--------------------------------------------------\n` +
-             `1. 植物特性摘要：\n${profile.note}\n\n` +
-             `2. 土壤與澆水決策：\n${moistDiag}\n${wateringDecision}\n\n` +
-             `3. 氣候環境調控：\n${tempDiag}\n${humiDiag}\n日照狀態為「${light}」，光合作用與能量轉換正常。\n\n` +
-             `4. 太陽能水箱運作總評：\n目前太陽能光伏以 5.0V 綠能自給穩定蓄電，${s.water_ok ? "儲水充足" : "⚠️ 水箱已見底，請儘速加水"}。`;
+      return `【${plant} 即時評估】\n${moistMsg}\n${tempMsg}\n• 相對濕度 ${h}%，日照「${s.light_level || "正常"}」，水箱${s.water_ok ? "存水正常" : "缺水需補水"}。`;
     }
 
-    // 語音朗讀建議
-    function speakDiagnosis() {
-      const text = document.getElementById("aiResponseContent").textContent;
-      if (!window.speechSynthesis) {
-        showToast("您的瀏覽器不支援語音朗讀", "warning");
-        return;
-      }
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = "zh-TW";
-      utterance.rate = 1.0;
-      window.speechSynthesis.speak(utterance);
-      showToast("🔊 正在為您朗讀診斷建議...");
-    }
-
-    // ==================== 8. API KEY MODAL LOGIC ====================
-    function openApiKeyModal() {
-      document.getElementById("geminiKeyInput").value = localStorage.getItem("PLANT_IOT_GEMINI_KEY") || "";
-      document.getElementById("openaiKeyInput").value = localStorage.getItem("PLANT_IOT_OPENAI_KEY") || "";
-      document.getElementById("apiKeyModal").classList.remove("hidden");
-    }
-
-    function closeApiKeyModal() {
-      document.getElementById("apiKeyModal").classList.add("hidden");
-    }
-
-    function saveApiKey() {
-      const gemini = document.getElementById("geminiKeyInput").value.trim();
-      const openai = document.getElementById("openaiKeyInput").value.trim();
-
-      if (gemini) localStorage.setItem("PLANT_IOT_GEMINI_KEY", gemini);
-      else localStorage.removeItem("PLANT_IOT_GEMINI_KEY");
-
-      if (openai) localStorage.setItem("PLANT_IOT_OPENAI_KEY", openai);
-      else localStorage.removeItem("PLANT_IOT_OPENAI_KEY");
-
-      closeApiKeyModal();
-      showToast("💾 API Key 已安全儲存於本地瀏覽器！", "success");
-      updateApiKeyBtnLabel();
-      loadLineConfig();
-    }
-
-    function clearApiKey() {
-      localStorage.removeItem("PLANT_IOT_GEMINI_KEY");
-      localStorage.removeItem("PLANT_IOT_OPENAI_KEY");
-      document.getElementById("geminiKeyInput").value = "";
-      document.getElementById("openaiKeyInput").value = "";
-      closeApiKeyModal();
-      showToast("已清除本地 API Key，恢復使用內建農藝專家引擎", "info");
-      updateApiKeyBtnLabel();
-      loadLineConfig();
-    }
-
-    function updateApiKeyBtnLabel() {
-      const gemini = localStorage.getItem("PLANT_IOT_GEMINI_KEY");
-      const openai = localStorage.getItem("PLANT_IOT_OPENAI_KEY");
-      const label = document.getElementById("apiKeyBtnLabel");
-      if (gemini || openai) {
-        label.textContent = "已綁定自訂 AI 金鑰";
-      } else {
-        label.textContent = "自訂 AI 金鑰";
-      }
-    }
-
-    // 慶祝彩帶特效
-    function triggerConfetti() {
-      if (typeof confetti === "function") {
-        confetti({
-          particleCount: 50,
-          spread: 60,
-          origin: { y: 0.8 },
-          colors: ['#10b981', '#06b6d4', '#f59e0b', '#34d399']
-        });
-      }
-    }
-
-    // 手動一鍵重新整理
-    function refreshAll(manual = false) {
-      const icon = document.getElementById("refreshIcon");
-      if (icon) icon.classList.add("fa-spin");
-
-      fetchStatus().finally(() => {
-        fetchHistory().finally(() => {
-          setTimeout(() => {
-            if (icon) icon.classList.remove("fa-spin");
-            if (manual) {
-              showToast("🔄 數據已成功同步", "success");
-              playTone(700, 'triangle', 0.1);
-            }
-          }, 400);
-        });
-      });
-    }
-
-
-    // ==================== LINE BOT & SIMULATOR LOGIC ====================
-    let isSimulatorActive = false;
-
+    // ==================== 7. SIMULATOR & MODAL ====================
     function toggleSimulatorMode() {
-      const toggle = document.getElementById("simModeToggle");
-      isSimulatorActive = toggle.checked;
-      const label = document.getElementById("simModeLabel");
-
+      isSimulatorActive = document.getElementById("simModeToggle").checked;
+      document.getElementById("simModeLabel").textContent = isSimulatorActive ? "模擬運作中" : "啟用模擬";
       if (isSimulatorActive) {
-        label.textContent = "⚡ 模擬器生效中 (已覆寫即時值)";
-        label.className = "font-bold text-cyan-400 animate-pulse";
-        showToast("🎮 已啟用評審演示模擬模式！拖動滑桿可直接驗證感測狀態", "info");
         onSimulatorChange();
       } else {
-        label.textContent = "啟用模擬器模式";
-        label.className = "font-semibold text-slate-300";
-        showToast("已切換回即時硬體 API 數據輪詢", "info");
         fetchStatus();
       }
     }
 
     function onSimulatorChange() {
       if (!isSimulatorActive) return;
-
-      const moist = parseFloat(document.getElementById("simMoistRange").value);
-      const temp = parseFloat(document.getElementById("simTempRange").value);
+      const moist = Number(document.getElementById("simMoistRange").value);
+      const temp = Number(document.getElementById("simTempRange").value);
       const waterOk = document.querySelector('input[name="simWaterRadio"]:checked').value === "ok";
 
-      document.getElementById("simMoistLabel").textContent = ;
-      document.getElementById("simTempLabel").textContent = ;
-      document.getElementById("simWaterLabel").textContent = waterOk ? "正常儲水" : "缺水見底 (鎖死)";
-      document.getElementById("simWaterLabel").className = waterOk ? "text-emerald-400 font-mono text-sm" : "text-rose-400 font-mono text-sm animate-pulse";
+      document.getElementById("simMoistLabel").textContent = `${moist}%`;
+      document.getElementById("simTempLabel").textContent = `${temp}°C`;
+      const wl = document.getElementById("simWaterLabel");
+      wl.textContent = waterOk ? "正常" : "缺水";
+      wl.className = waterOk ? "text-emerald-600" : "text-rose-600";
 
-      // 覆寫即時狀態以驅動全部介面反饋
-      const simStatus = {
+      handleStatusUpdate({
         ...currentStatus,
         soil_moisture: moist,
         temperature: temp,
         water_ok: waterOk,
-        system_status: !waterOk ? "儲水箱缺水鎖死" : temp > 32 ? "高溫避險暫緩" : moist < 35 ? "缺水乾燥需補水" : "正常運作中"
-      };
-
-      handleStatusUpdate(simStatus);
-      playTone(500 + moist * 4, 'sine', 0.05);
+        system_status: !waterOk ? "儲水箱缺水鎖死" : temp > 32 ? "高溫避險暫緩" : "正常運作中"
+      });
     }
 
-    function triggerLineTestAlert() {
-      const token = localStorage.getItem("PLANT_IOT_LINE_TOKEN") || "";
-      playTone(800, 'triangle', 0.15);
-
-      showToast("📱 已模擬發送 LINE 推播訊息！『【智慧水箱警報】水箱水位偏低，已啟動防乾燒安全鎖死機制！』", "success");
-      triggerConfetti();
+    function openApiKeyModal() {
+      document.getElementById("geminiKeyInput").value = localStorage.getItem("PLANT_IOT_GEMINI_KEY") || "";
+      document.getElementById("openaiKeyInput").value = localStorage.getItem("PLANT_IOT_OPENAI_KEY") || "";
+      document.getElementById("apiKeyModal").classList.remove("hidden");
     }
-
-    function saveLineConfig() {
-      const token = document.getElementById("lineTokenInput").value.trim();
-      const user = document.getElementById("lineUserIdInput").value.trim();
-
-      if (token) localStorage.setItem("PLANT_IOT_LINE_TOKEN", token);
-      else localStorage.removeItem("PLANT_IOT_LINE_TOKEN");
-
-      if (user) localStorage.setItem("PLANT_IOT_LINE_USER", user);
-      else localStorage.removeItem("PLANT_IOT_LINE_USER");
-
-      showToast("💾 LINE 設定已成功儲存於本地！", "success");
-      playTone(750, 'sine', 0.1);
-    }
-
-    function loadLineConfig() {
-      const token = localStorage.getItem("PLANT_IOT_LINE_TOKEN") || "";
-      const user = localStorage.getItem("PLANT_IOT_LINE_USER") || "";
-      if (document.getElementById("lineTokenInput")) {
-        document.getElementById("lineTokenInput").value = token;
-      }
-      if (document.getElementById("lineUserIdInput")) {
-        document.getElementById("lineUserIdInput").value = user;
-      }
-    }
-
-    // ==================== 9. INITIALIZATION ====================
-    window.addEventListener("DOMContentLoaded", () => {
-      // 1. 初始化圖表
-      initChart();
-
-      // 2. 載入儲存的 API Key 狀態
+    function closeApiKeyModal() { document.getElementById("apiKeyModal").classList.add("hidden"); }
+    function saveApiKey() {
+      const g = document.getElementById("geminiKeyInput").value.trim();
+      const o = document.getElementById("openaiKeyInput").value.trim();
+      g ? localStorage.setItem("PLANT_IOT_GEMINI_KEY", g) : localStorage.removeItem("PLANT_IOT_GEMINI_KEY");
+      o ? localStorage.setItem("PLANT_IOT_OPENAI_KEY", o) : localStorage.removeItem("PLANT_IOT_OPENAI_KEY");
       updateApiKeyBtnLabel();
-      loadLineConfig();
+      closeApiKeyModal();
+      showToast("AI 金鑰已儲存", "success");
+    }
+    function clearApiKey() {
+      localStorage.removeItem("PLANT_IOT_GEMINI_KEY");
+      localStorage.removeItem("PLANT_IOT_OPENAI_KEY");
+      updateApiKeyBtnLabel();
+      closeApiKeyModal();
+      showToast("已清除 AI 金鑰", "info");
+    }
+    function updateApiKeyBtnLabel() {
+      const hasKey = localStorage.getItem("PLANT_IOT_GEMINI_KEY") || localStorage.getItem("PLANT_IOT_OPENAI_KEY");
+      document.getElementById("apiKeyBtnLabel").textContent = hasKey ? "已設定金鑰" : "設定 AI 金鑰";
+    }
 
-      // 3. 初始抓取數據
+    function refreshAll(manual = false) {
+      const i1 = document.getElementById("refreshIcon");
+      const i2 = document.getElementById("refreshIconMobile");
+      if (i1) i1.classList.add("fa-spin");
+      if (i2) i2.classList.add("fa-spin");
+
+      Promise.all([fetchStatus(), fetchHistory()]).finally(() => {
+        setTimeout(() => {
+          if (i1) i1.classList.remove("fa-spin");
+          if (i2) i2.classList.remove("fa-spin");
+          if (manual) showToast("數據已更新", "success");
+        }, 300);
+      });
+    }
+
+    // ==================== INIT ====================
+    window.addEventListener("DOMContentLoaded", () => {
+      initChart();
+      updateApiKeyBtnLabel();
+      initLiff();
       fetchStatus();
       fetchHistory();
 
-      // 4. 定時輪詢排程
-      // 每 3 秒呼叫一次 GET /api/status
       setInterval(fetchStatus, 3000);
-
-      // 每 30 秒呼叫一次 GET /api/history
       setInterval(fetchHistory, 30000);
 
-      // 5. 提示詞即時組裝監聽
       document.getElementById("plantNameInput").addEventListener("input", updateAssembledPromptPreview);
       document.getElementById("plantQuestionInput").addEventListener("input", updateAssembledPromptPreview);
     });
