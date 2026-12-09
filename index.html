@@ -87,6 +87,12 @@
         <button onclick="refreshAll(true)" class="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600">
           <i id="refreshIcon" class="fa-solid fa-rotate-right text-xs"></i>
         </button>
+
+        <!-- 使用模式 / 開發模式切換 -->
+        <div class="inline-flex p-0.5 bg-gray-100 rounded-xl border border-gray-200">
+          <button id="modeUserBtn" onclick="setAppMode('user')" class="px-2.5 py-1 rounded-lg bg-white text-gray-900 shadow-sm text-xs font-semibold transition">使用模式</button>
+          <button id="modeDevBtn" onclick="setAppMode('dev')" class="px-2.5 py-1 rounded-lg text-gray-500 text-xs font-semibold transition">開發模式</button>
+        </div>
       </div>
     </header>
 
@@ -96,6 +102,32 @@
       <span class="text-sm font-bold text-rose-900">儲水箱缺水，馬達已鎖死，請補水</span>
     </div>
 
+    <!-- 2.5 開發模式專屬：硬體與通知測試面板 -->
+    <section id="devTestPanel" class="hidden smart-card p-4 border-2 border-indigo-200 bg-indigo-50/30 space-y-3">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-bold text-indigo-900">🛠️ 開發模式 · 硬體與通知測試</span>
+        <span class="text-[11px] font-mono text-indigo-600">API: workers.dev</span>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <button id="ledTestBtn" onclick="triggerLedTest()" class="py-2.5 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-xs flex items-center justify-center gap-1.5">
+          <i id="ledTestIcon" class="fa-solid fa-lightbulb text-amber-500"></i>
+          <span id="ledTestText">藍燈測試 (2.5s)</span>
+        </button>
+        <button onclick="triggerManualPump()" class="py-2.5 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-faucet-drip text-emerald-600"></i>
+          <span>水泵繼電器測試</span>
+        </button>
+        <button onclick="triggerLineTestAlert()" class="py-2.5 px-3 rounded-xl bg-[#06C755]/10 hover:bg-[#06C755]/20 text-[#059643] border border-[#06C755]/30 font-bold text-xs flex items-center justify-center gap-1.5">
+          <i class="fa-brands fa-line"></i>
+          <span>LINE 通知測試</span>
+        </button>
+        <button onclick="resetCloudState()" class="py-2.5 px-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-200 font-bold text-xs flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-rotate-left"></i>
+          <span>清空雲端狀態</span>
+        </button>
+      </div>
+    </section>
+
     <!-- 3. 遠端控制 ＋ OLED 狀態 -->
     <section class="grid grid-cols-1 md:grid-cols-12 gap-3.5">
       <div class="md:col-span-7 smart-card p-4 flex flex-col justify-between gap-3">
@@ -104,18 +136,11 @@
           <span id="pumpStatePill" class="px-2.5 py-0.5 rounded-lg bg-gray-100 text-gray-600 text-xs font-semibold">待命中</span>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <button id="pumpActionBtn" onclick="triggerManualPump()" class="sm:col-span-2 w-full py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-base transition-all flex items-center justify-center gap-2">
-            <span id="pumpBtnSpinner" class="hidden"><i class="fa-solid fa-circle-notch fa-spin"></i></span>
-            <span id="pumpBtnIcon"><i class="fa-solid fa-faucet-drip"></i></span>
-            <span id="pumpBtnText">🌱 一鍵強制澆水 (3秒)</span>
-          </button>
-
-          <button id="ledTestBtn" onclick="triggerLedTest()" class="w-full py-3.5 px-4 rounded-2xl bg-amber-50 hover:bg-amber-100 active:scale-[0.99] text-amber-800 border border-amber-200 font-bold text-sm transition-all flex items-center justify-center gap-1.5">
-            <i id="ledTestIcon" class="fa-solid fa-lightbulb text-amber-500"></i>
-            <span id="ledTestText">亮燈測試</span>
-          </button>
-        </div>
+        <button id="pumpActionBtn" onclick="triggerManualPump()" class="w-full py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-base transition-all flex items-center justify-center gap-2">
+          <span id="pumpBtnSpinner" class="hidden"><i class="fa-solid fa-circle-notch fa-spin"></i></span>
+          <span id="pumpBtnIcon"><i class="fa-solid fa-faucet-drip"></i></span>
+          <span id="pumpBtnText">🌱 一鍵強制澆水 (3秒)</span>
+        </button>
 
         <div class="flex items-center justify-between text-[11px] text-gray-500">
           <span id="pumpFeedbackText" class="font-medium">就緒</span>
@@ -534,13 +559,48 @@
       }
 
       btn.disabled = false;
-      btn.className = "sm:col-span-2 w-full py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-base transition-all flex items-center justify-center gap-2";
+      btn.className = "w-full py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-base transition-all flex items-center justify-center gap-2";
       btnText.textContent = "🌱 一鍵強制澆水 (3秒)";
       btnIcon.classList.remove("hidden");
       btnIcon.innerHTML = '<i class="fa-solid fa-faucet-drip"></i>';
       spinner.classList.add("hidden");
       fb.textContent = "就緒";
-      updateLedControl(s);
+    }
+
+    function setAppMode(mode) {
+      const isDev = mode === 'dev';
+      document.getElementById("modeUserBtn").className = !isDev
+        ? "px-2.5 py-1 rounded-lg bg-white text-gray-900 shadow-sm text-xs font-semibold transition"
+        : "px-2.5 py-1 rounded-lg text-gray-500 text-xs font-semibold transition";
+      document.getElementById("modeDevBtn").className = isDev
+        ? "px-2.5 py-1 rounded-lg bg-indigo-600 text-white shadow-sm text-xs font-semibold transition"
+        : "px-2.5 py-1 rounded-lg text-gray-500 text-xs font-semibold transition";
+      document.getElementById("devTestPanel").classList.toggle("hidden", !isDev);
+      if (isDev) switchMainTab('sim');
+    }
+
+    async function triggerLineTestAlert() {
+      try {
+        const res = await fetch(`${API_BASE}/api/line/test-alert`, { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || res.status);
+        showToast("📱 已發送 LINE 測試通知！", "success");
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    }
+
+    async function resetCloudState() {
+      try {
+        const res = await fetch(`${API_BASE}/api/reset`, { method: "POST" });
+        if (!res.ok) throw new Error(res.status);
+        document.getElementById("lastAckBox").classList.add("hidden");
+        showToast("🔄 已清空雲端狀態", "info");
+        fetchStatus();
+        fetchHistory();
+      } catch (err) {
+        showToast(`失敗: ${err.message}`, "error");
+      }
     }
 
     function updateLedControl(s) {
@@ -559,9 +619,9 @@
         showToast("💡 ESP32 已亮燈確認！", "success");
       }
       btn.disabled = false;
-      btn.className = "w-full py-3.5 px-4 rounded-2xl bg-amber-50 hover:bg-amber-100 active:scale-[0.99] text-amber-800 border border-amber-200 font-bold text-sm transition-all flex items-center justify-center gap-1.5";
+      btn.className = "py-2.5 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-xs flex items-center justify-center gap-1.5";
       icon.className = "fa-solid fa-lightbulb text-amber-500";
-      text.textContent = "亮燈測試";
+      text.textContent = "藍燈測試 (2.5s)";
     }
 
     async function triggerLedTest() {

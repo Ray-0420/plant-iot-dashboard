@@ -380,6 +380,19 @@ export default {
       return jsonResponse({ status: "ok", message: "已排程亮燈測試" });
     }
 
+    // 3.6 POST /api/line/test-alert (開發模式：測試 LINE 主動推播)
+    if (path === "/api/line/test-alert" && request.method === "POST") {
+      const targetUserRow = await env.DB.prepare("SELECT value FROM settings WHERE key = 'line_user_id'").first();
+      const targetUser = env.LINE_USER_ID || targetUserRow?.value;
+      if (!env.LINE_CHANNEL_ACCESS_TOKEN || !targetUser) {
+        return jsonResponse({ status: "error", message: "尚未綁定 LINE User ID（請先在 LINE 傳一次訊息給機器人）" }, 400);
+      }
+      await pushLine(env.LINE_CHANNEL_ACCESS_TOKEN, targetUser, [
+        { type: "text", text: `🔔【開發模式測試通知】\nLINE 主動推播連線正常！\n🕒 ${getTaiwanTimeStr()}` },
+      ]);
+      return jsonResponse({ status: "ok", message: "已發送 LINE 測試通知" });
+    }
+
     // 重置資料庫為未連線空狀態
     if (path === "/api/reset" && request.method === "POST") {
       await env.DB.batch([
