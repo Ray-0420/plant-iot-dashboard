@@ -130,7 +130,7 @@ void setup() {
   }
 
   Serial.println("\n✅ WiFi 已連線 IP: " + WiFi.localIP().toString());
-  blinkLed(3, 150);
+  blinkLed(3, 80); // 開機連線快閃 3 下
 }
 
 void loop() {
@@ -196,9 +196,9 @@ void loop() {
           bool testLed = resDoc["test_led"] | false;
 
           if (testLed) {
-            Serial.println("💡 [亮燈測試] 收到儀表板亮燈指令！GPIO 2 亮燈 2 秒");
+            Serial.println("💡 [亮燈測試] 收到儀表板亮燈指令！GPIO 2 恆亮 2.5 秒");
             digitalWrite(PIN_STATUS_LED, HIGH);
-            delay(2000);
+            delay(2500);
             digitalWrite(PIN_STATUS_LED, LOW);
 
             HTTPClient ackLed;
