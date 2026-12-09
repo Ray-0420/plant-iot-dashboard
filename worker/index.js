@@ -75,6 +75,9 @@ async function ensureTables(db) {
   try {
     await db.prepare("ALTER TABLE status ADD COLUMN last_ack TEXT DEFAULT ''").run();
   } catch (_) {}
+  try {
+    await db.prepare("ALTER TABLE status ADD COLUMN screen_mode TEXT DEFAULT 'auto'").run();
+  } catch (_) {}
 }
 
 // 發送 LINE Reply 訊息
@@ -393,6 +396,14 @@ export default {
       return jsonResponse({ status: "ok", message: "已發送 LINE 測試通知" });
     }
 
+    // 3.7 POST /api/screen (開發模式：遠端切換圓形螢幕表情)
+    if (path === "/api/screen" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const mode = ["auto", "happy", "thirsty", "hot", "nowater"].includes(body.mode) ? body.mode : "auto";
+      await env.DB.prepare("UPDATE status SET screen_mode = ? WHERE id = 1").bind(mode).run();
+      return jsonResponse({ status: "ok", screen_mode: mode });
+    }
+
     // 重置資料庫為未連線空狀態
     if (path === "/api/reset" && request.method === "POST") {
       await env.DB.batch([
@@ -416,9 +427,10 @@ export default {
       const pumpDone = body.pump_done === true;
       const ledDone = body.led_done === true;
 
-      const current = await env.DB.prepare("SELECT force_pump, test_led, last_water_alert, last_ack FROM status WHERE id = 1").first();
+      const current = await env.DB.prepare("SELECT force_pump, test_led, last_water_alert, last_ack, screen_mode FROM status WHERE id = 1").first();
       const nextForcePump = pumpDone ? 0 : current.force_pump;
       const nextTestLed = ledDone ? 0 : current.test_led;
+      const screenMode = current.screen_mode || "auto";
       let nextLastAck = current.last_ack || "";
 
       // ESP32 回報執行完成時，更新確認訊息並主動透過 LINE 通知使用者
@@ -457,6 +469,7 @@ export default {
           status: "ok",
           force_pump: Boolean(nextForcePump),
           test_led: Boolean(nextTestLed),
+          screen_mode: screenMode,
           water_ok: true,
         });
       }

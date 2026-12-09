@@ -224,6 +224,17 @@ void loop() {
         if (!deserializeJson(resDoc, http.getString())) {
           bool forcePump = resDoc["force_pump"] | false;
           bool testLed = resDoc["test_led"] | false;
+          const char* screenMode = resDoc["screen_mode"] | "auto";
+
+          if (strcmp(screenMode, "happy") == 0) {
+            drawRoundScreen("( ^ v ^ )", "Happy", GC9A01A_GREEN, "Dev Test Mode");
+          } else if (strcmp(screenMode, "thirsty") == 0) {
+            drawRoundScreen("( > _ < )", "Thirsty!", GC9A01A_BLUE, "Dev Test Mode");
+          } else if (strcmp(screenMode, "hot") == 0) {
+            drawRoundScreen("( ;' 0 ')", "Too Hot!", GC9A01A_ORANGE, "Dev Test Mode");
+          } else if (strcmp(screenMode, "nowater") == 0) {
+            drawRoundScreen("( X _ X )", "No Water!", GC9A01A_RED, "Dev Test Mode");
+          }
 
           if (testLed) {
             Serial.println("💡 [亮燈測試] 收到儀表板亮燈指令！GPIO 2 恆亮 2.5 秒");

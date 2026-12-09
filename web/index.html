@@ -126,6 +126,16 @@
           <span>清空雲端狀態</span>
         </button>
       </div>
+      <div class="pt-2 border-t border-indigo-200/70">
+        <div class="text-[11px] font-bold text-indigo-900 mb-1.5">🖥️ 圓形螢幕表情測試</div>
+        <div class="grid grid-cols-5 gap-1.5 text-[11px]">
+          <button onclick="setScreenMode('happy')" class="py-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-gray-200 font-semibold">😊 開心</button>
+          <button onclick="setScreenMode('thirsty')" class="py-1.5 rounded-lg bg-white hover:bg-sky-50 border border-gray-200 font-semibold">😢 口渴</button>
+          <button onclick="setScreenMode('hot')" class="py-1.5 rounded-lg bg-white hover:bg-amber-50 border border-gray-200 font-semibold">🥵 高溫</button>
+          <button onclick="setScreenMode('nowater')" class="py-1.5 rounded-lg bg-white hover:bg-rose-50 border border-gray-200 font-semibold">😵 缺水</button>
+          <button onclick="setScreenMode('auto')" class="py-1.5 rounded-lg bg-indigo-600 text-white font-semibold">🔄 自動</button>
+        </div>
+      </div>
     </section>
 
     <!-- 3. 遠端控制 ＋ OLED 狀態 -->
@@ -598,6 +608,20 @@
         showToast("🔄 已清空雲端狀態", "info");
         fetchStatus();
         fetchHistory();
+      } catch (err) {
+        showToast(`失敗: ${err.message}`, "error");
+      }
+    }
+
+    async function setScreenMode(mode) {
+      try {
+        const res = await fetch(`${API_BASE}/api/screen`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode })
+        });
+        if (!res.ok) throw new Error(res.status);
+        showToast(`🖥️ 已切換螢幕：${mode}`, "success");
       } catch (err) {
         showToast(`失敗: ${err.message}`, "error");
       }
