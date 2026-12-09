@@ -43,6 +43,7 @@ async function ensureTables(db) {
         water_ok INTEGER DEFAULT 1,
         system_status TEXT DEFAULT '待機中',
         force_pump INTEGER DEFAULT 0,
+        test_led INTEGER DEFAULT 0,
         last_water_alert INTEGER DEFAULT 0,
         updated_at TEXT DEFAULT '尚未連線'
       )
@@ -67,6 +68,10 @@ async function ensureTables(db) {
       )
     `),
   ]);
+  // 舊資料表自動補齊 test_led 欄位
+  try {
+    await db.prepare("ALTER TABLE status ADD COLUMN test_led INTEGER DEFAULT 0").run();
+  } catch (_) {}
 }
 
 // 發送 LINE Reply 訊息
@@ -344,6 +349,7 @@ export default {
         ...row,
         water_ok: Boolean(row.water_ok),
         force_pump: Boolean(row.force_pump),
+        test_led: Boolean(row.test_led),
       });
     }
 
@@ -363,6 +369,12 @@ export default {
       }
       await env.DB.prepare("UPDATE status SET force_pump = 1 WHERE id = 1").run();
       return jsonResponse({ status: "ok", message: "已排程澆水指令，等待 ESP32 執行" });
+    }
+
+    // 3.5 POST /api/led (儀表板亮燈測試)
+    if (path === "/api/led" && request.method === "POST") {
+      await env.DB.prepare("UPDATE status SET test_led = 1 WHERE id = 1").run();
+      return jsonResponse({ status: "ok", message: "已排程亮燈測試" });
     }
 
     // 重置資料庫為未連線空狀態
@@ -386,9 +398,11 @@ export default {
       const nowStr = getTaiwanTimeStr();
       const nowSec = Math.floor(Date.now() / 1000);
       const pumpDone = body.pump_done === true;
+      const ledDone = body.led_done === true;
 
-      const current = await env.DB.prepare("SELECT force_pump, last_water_alert FROM status WHERE id = 1").first();
+      const current = await env.DB.prepare("SELECT force_pump, test_led, last_water_alert FROM status WHERE id = 1").first();
       const nextForcePump = pumpDone ? 0 : current.force_pump;
+      const nextTestLed = ledDone ? 0 : current.test_led;
 
       // 純主控測試模式 (ESP32 尚未接感測器)：不寫入假數據，只更新連線狀態與回傳指令
       if (body.no_sensors === true) {
@@ -396,13 +410,14 @@ export default {
           UPDATE status
           SET soil_moisture = NULL, temperature = NULL, air_humidity = NULL,
               light_level = '純主控測試', water_ok = 1, system_status = 'ESP32 已連線 (測試中)',
-              force_pump = ?, updated_at = ?
+              force_pump = ?, test_led = ?, updated_at = ?
           WHERE id = 1
-        `).bind(nextForcePump, nowStr).run();
+        `).bind(nextForcePump, nextTestLed, nowStr).run();
 
         return jsonResponse({
           status: "ok",
           force_pump: Boolean(nextForcePump),
+          test_led: Boolean(nextTestLed),
           water_ok: true,
         });
       }
@@ -433,9 +448,9 @@ export default {
       await env.DB.prepare(`
         UPDATE status
         SET soil_moisture = ?, temperature = ?, air_humidity = ?, light_level = ?,
-            water_ok = ?, system_status = ?, force_pump = ?, last_water_alert = ?, updated_at = ?
+            water_ok = ?, system_status = ?, force_pump = ?, test_led = ?, last_water_alert = ?, updated_at = ?
         WHERE id = 1
-      `).bind(soil, temp, humi, light, waterOk, sysStatus, nextForcePump, nextAlertTs, nowStr).run();
+      `).bind(soil, temp, humi, light, waterOk, sysStatus, nextForcePump, nextTestLed, nextAlertTs, nowStr).run();
 
       if (soil !== null && temp !== null && humi !== null) {
         await env.DB.prepare(
@@ -446,6 +461,7 @@ export default {
       return jsonResponse({
         status: "ok",
         force_pump: Boolean(nextForcePump),
+        test_led: Boolean(nextTestLed),
         water_ok: Boolean(waterOk),
       });
     }

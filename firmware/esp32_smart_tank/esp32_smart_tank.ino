@@ -193,6 +193,26 @@ void loop() {
         StaticJsonDocument<256> resDoc;
         if (!deserializeJson(resDoc, http.getString())) {
           bool forcePump = resDoc["force_pump"] | false;
+          bool testLed = resDoc["test_led"] | false;
+
+          if (testLed) {
+            Serial.println("💡 [亮燈測試] 收到儀表板亮燈指令！GPIO 2 亮燈 2 秒");
+            digitalWrite(PIN_STATUS_LED, HIGH);
+            delay(2000);
+            digitalWrite(PIN_STATUS_LED, LOW);
+
+            HTTPClient ackLed;
+            if (ackLed.begin(client, TELEMETRY_URL)) {
+              ackLed.addHeader("Content-Type", "application/json");
+              doc["led_done"] = true;
+              String ackPayload;
+              serializeJson(doc, ackPayload);
+              ackLed.POST(ackPayload);
+              ackLed.end();
+            }
+            doc.remove("led_done");
+          }
+
           if (forcePump && waterOk) {
             runPumpAndLed3Seconds(); // 💡 收到手機指令 -> GPIO 2 亮燈 3 秒
 

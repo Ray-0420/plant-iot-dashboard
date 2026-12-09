@@ -104,11 +104,18 @@
           <span id="pumpStatePill" class="px-2.5 py-0.5 rounded-lg bg-gray-100 text-gray-600 text-xs font-semibold">待命中</span>
         </div>
 
-        <button id="pumpActionBtn" onclick="triggerManualPump()" class="w-full py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-base transition-all flex items-center justify-center gap-2">
-          <span id="pumpBtnSpinner" class="hidden"><i class="fa-solid fa-circle-notch fa-spin"></i></span>
-          <span id="pumpBtnIcon"><i class="fa-solid fa-faucet-drip"></i></span>
-          <span id="pumpBtnText">🌱 一鍵強制澆水 (3秒)</span>
-        </button>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <button id="pumpActionBtn" onclick="triggerManualPump()" class="sm:col-span-2 w-full py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-base transition-all flex items-center justify-center gap-2">
+            <span id="pumpBtnSpinner" class="hidden"><i class="fa-solid fa-circle-notch fa-spin"></i></span>
+            <span id="pumpBtnIcon"><i class="fa-solid fa-faucet-drip"></i></span>
+            <span id="pumpBtnText">🌱 一鍵強制澆水 (3秒)</span>
+          </button>
+
+          <button id="ledTestBtn" onclick="triggerLedTest()" class="w-full py-3.5 px-4 rounded-2xl bg-amber-50 hover:bg-amber-100 active:scale-[0.99] text-amber-800 border border-amber-200 font-bold text-sm transition-all flex items-center justify-center gap-1.5">
+            <i id="ledTestIcon" class="fa-solid fa-lightbulb text-amber-500"></i>
+            <span id="ledTestText">亮燈測試</span>
+          </button>
+        </div>
 
         <div class="flex items-center justify-between text-[11px] text-gray-500">
           <span id="pumpFeedbackText">就緒</span>
@@ -319,6 +326,7 @@
 
     let historyData = [];
     let isWaitingPump = false;
+    let isWaitingLed = false;
     let isSimulatorActive = false;
     let chartInstance = null;
     let currentChartMetric = 'all';
@@ -502,9 +510,9 @@
         return;
       }
 
-      if (s.force_pump || isWaitingPump) {
+      if (s.force_pump) {
         btn.disabled = true;
-        btn.className = "w-full py-3.5 px-4 rounded-2xl bg-sky-600 text-white font-bold text-base flex items-center justify-center gap-2";
+        btn.className = "sm:col-span-2 w-full py-3.5 px-4 rounded-2xl bg-sky-600 text-white font-bold text-base flex items-center justify-center gap-2";
         btnText.textContent = "指令已排程，等待 ESP32 執行中...";
         btnIcon.classList.add("hidden");
         spinner.classList.remove("hidden");
@@ -518,12 +526,49 @@
       }
 
       btn.disabled = false;
-      btn.className = "w-full py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-base transition-all flex items-center justify-center gap-2";
+      btn.className = "sm:col-span-2 w-full py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-base transition-all flex items-center justify-center gap-2";
       btnText.textContent = "🌱 一鍵強制澆水 (3秒)";
       btnIcon.classList.remove("hidden");
       btnIcon.innerHTML = '<i class="fa-solid fa-faucet-drip"></i>';
       spinner.classList.add("hidden");
       fb.textContent = "就緒";
+      updateLedControl(s);
+    }
+
+    function updateLedControl(s) {
+      const btn = document.getElementById("ledTestBtn");
+      const text = document.getElementById("ledTestText");
+      const icon = document.getElementById("ledTestIcon");
+      if (s.test_led) {
+        btn.disabled = true;
+        btn.className = "w-full py-3.5 px-4 rounded-2xl bg-amber-500 text-white font-bold text-sm flex items-center justify-center gap-1.5";
+        icon.className = "fa-solid fa-circle-notch fa-spin";
+        text.textContent = "等待亮燈...";
+        return;
+      }
+      if (isWaitingLed && !s.test_led) {
+        isWaitingLed = false;
+        showToast("💡 ESP32 已亮燈確認！", "success");
+      }
+      btn.disabled = false;
+      btn.className = "w-full py-3.5 px-4 rounded-2xl bg-amber-50 hover:bg-amber-100 active:scale-[0.99] text-amber-800 border border-amber-200 font-bold text-sm transition-all flex items-center justify-center gap-1.5";
+      icon.className = "fa-solid fa-lightbulb text-amber-500";
+      text.textContent = "亮燈測試";
+    }
+
+    async function triggerLedTest() {
+      isWaitingLed = true;
+      updateLedControl({ ...currentStatus, test_led: true });
+      try {
+        const res = await fetch(`${API_BASE}/api/led`, { method: "POST" });
+        if (!res.ok) throw new Error(res.status);
+        showToast("💡 已發送亮燈測試", "info");
+        setTimeout(fetchStatus, 1000);
+      } catch (err) {
+        showToast(`失敗: ${err.message}`, "error");
+        isWaitingLed = false;
+        updateLedControl(currentStatus);
+      }
     }
 
     async function triggerManualPump() {
