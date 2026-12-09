@@ -78,6 +78,9 @@ async function ensureTables(db) {
   try {
     await db.prepare("ALTER TABLE status ADD COLUMN screen_mode TEXT DEFAULT 'auto'").run();
   } catch (_) {}
+  try {
+    await db.prepare("ALTER TABLE status ADD COLUMN last_heartbeat INTEGER DEFAULT 0").run();
+  } catch (_) {}
 }
 
 // 發送 LINE Reply 訊息
@@ -348,11 +351,21 @@ export default {
     const path = url.pathname;
     await ensureTables(env.DB);
 
-    // 1. GET /api/status
+    // 1. GET /api/status (超過 15 秒未收到 ESP32 心跳自動判定離線)
     if (path === "/api/status" && request.method === "GET") {
       const row = await env.DB.prepare("SELECT * FROM status WHERE id = 1").first();
+      const nowSec = Math.floor(Date.now() / 1000);
+      const isOnline = Boolean(row.last_heartbeat && (nowSec - row.last_heartbeat <= 15));
+      const actualStatus = !row.last_heartbeat
+        ? "等待硬體連線"
+        : isOnline
+        ? row.system_status
+        : "ESP32 離線";
+
       return jsonResponse({
         ...row,
+        online: isOnline,
+        system_status: actualStatus,
         water_ok: Boolean(row.water_ok),
         force_pump: Boolean(row.force_pump),
         test_led: Boolean(row.test_led),
@@ -461,9 +474,9 @@ export default {
           UPDATE status
           SET soil_moisture = NULL, temperature = NULL, air_humidity = NULL,
               light_level = '純主控測試', water_ok = 1, system_status = 'ESP32 已連線 (測試中)',
-              force_pump = ?, test_led = ?, last_ack = ?, updated_at = ?
+              force_pump = ?, test_led = ?, last_ack = ?, last_heartbeat = ?, updated_at = ?
           WHERE id = 1
-        `).bind(nextForcePump, nextTestLed, nextLastAck, nowStr).run();
+        `).bind(nextForcePump, nextTestLed, nextLastAck, nowSec, nowStr).run();
 
         return jsonResponse({
           status: "ok",
@@ -500,9 +513,9 @@ export default {
       await env.DB.prepare(`
         UPDATE status
         SET soil_moisture = ?, temperature = ?, air_humidity = ?, light_level = ?,
-            water_ok = ?, system_status = ?, force_pump = ?, test_led = ?, last_ack = ?, last_water_alert = ?, updated_at = ?
+            water_ok = ?, system_status = ?, force_pump = ?, test_led = ?, last_ack = ?, last_water_alert = ?, last_heartbeat = ?, updated_at = ?
         WHERE id = 1
-      `).bind(soil, temp, humi, light, waterOk, sysStatus, nextForcePump, nextTestLed, nextLastAck, nextAlertTs, nowStr).run();
+      `).bind(soil, temp, humi, light, waterOk, sysStatus, nextForcePump, nextTestLed, nextLastAck, nextAlertTs, nowSec, nowStr).run();
 
       if (soil !== null && temp !== null && humi !== null) {
         await env.DB.prepare(
