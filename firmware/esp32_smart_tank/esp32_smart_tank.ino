@@ -1,14 +1,13 @@
 /*
- * 太陽能 AIoT 自動滴灌與遠端監控系統 - ESP32 實體感測韌體 (無假數據)
+ * 太陽能 AIoT 自動滴灌與遠端監控系統 - ESP32 韌體 (1.28" 圓形全彩螢幕 GC9A01A 版)
  *
- * 硬體接線：
- * - GPIO 34 : 電容式土壤濕度感測器 (AO)
- * - GPIO 35 : 水位感測器 (AO)
- * - GPIO 32 : 光敏電阻模組 (AO)
- * - GPIO 4  : DHT22 溫濕度感測器 (DATA)
- * - GPIO 26 : 5V 水泵繼電器 (IN)
- * - GPIO 21 / 22 : 0.96" SSD1306 OLED (SDA / SCL)
- * - GPIO 2  : ESP32 板載藍燈 (收到指令亮燈 3 秒確認)
+ * 螢幕接線 (GC9A01 240x240 SPI):
+ *   GND -> GND | VCC -> 3V3 | SCL -> GPIO 18 | SDA -> GPIO 23
+ *   RES -> GPIO 4 | DC -> GPIO 16 | CS -> GPIO 5 | BLK -> 3V3
+ *
+ * 感測器接線 (對齊計畫書):
+ *   土壤濕度 -> GPIO 34 | 水位 -> GPIO 35 | 光敏 -> GPIO 32
+ *   DHT11 -> GPIO 27 | 水泵繼電器 -> GPIO 26 | 板載藍燈 -> GPIO 2
  */
 
 #include <WiFi.h>
@@ -16,16 +15,16 @@
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include <ArduinoJson.h>
-#include <Wire.h>
+#include <SPI.h>
 #include <Adafruit_GFX.h>
-#include <Adafruit_SSD1306.h>
+#include <Adafruit_GC9A01A.h>
 #include <DHT.h>
 
 // ==================== 1. 雲端 API 與模式設定 ====================
 const char* TELEMETRY_URL = "https://plant-iot-api.bqcgnbp9m4.workers.dev/api/telemetry";
 
-// false = 尚未接感測器（純主控連線 ＋ 手機按指令亮藍燈測試，不上報假數據）
-// true  = 已接上感測器（開始讀取真實土壤/溫濕度/水位/光照）
+// false = 尚未接環境感測器（純主控連線 ＋ 圓形螢幕 ＋ 亮燈測試，不上報假數據）
+// true  = 已接上所有感測器（讀取真實土壤/DHT11/水位/光照）
 #define HAS_SENSORS false
 
 // ==================== 2. 腳位定義 ====================
@@ -33,26 +32,31 @@ const char* TELEMETRY_URL = "https://plant-iot-api.bqcgnbp9m4.workers.dev/api/te
 #define PIN_SOIL_ADC    34   // 電容式土壤濕度
 #define PIN_WATER_ADC   35   // 水位感測器
 #define PIN_LDR_ADC     32   // 光敏電阻
-#define PIN_DHT         4    // DHT22 溫濕度
+#define PIN_DHT         27   // DHT11 溫濕度 (對齊計畫書)
 #define PIN_PUMP_RELAY  26   // 水泵繼電器
 
-#define DHTTYPE DHT22
+// 1.28" 圓形全彩螢幕 GC9A01 SPI 腳位
+#define TFT_CS   5
+#define TFT_DC   16
+#define TFT_RST  4
+// SCL = 18, SDA = 23 (ESP32 硬體 VSPI 預設腳位)
+Adafruit_GC9A01A tft(TFT_CS, TFT_DC, TFT_RST);
+
+#define DHTTYPE DHT11
 DHT dht(PIN_DHT, DHTTYPE);
 
-#define SCREEN_WIDTH 128
-#define SCREEN_HEIGHT 64
-Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
-
 // ==================== 3. 校正與避險門檻 ====================
-const int SOIL_DRY_ADC = 3100;          // 空氣中乾燥讀值 (依實測微調)
-const int SOIL_WET_ADC = 1300;          // 水中濕潤讀值 (依實測微調)
-const int WATER_LOW_ADC = 400;          // 低於此 ADC 判定為水箱缺水
-const float SOIL_AUTO_THRESHOLD = 35.0; // 低於 35% 自動補水
-const float TEMP_GUARD_C = 32.0;        // 高於 32°C 暫緩自動澆水
+const int SOIL_DRY_ADC = 3200;          // 空氣極乾讀值 (對齊計畫書)
+const int SOIL_WET_ADC = 1400;          // 純水極濕讀值 (對齊計畫書)
+const int WATER_LOW_ADC = 400;
+const float SOIL_AUTO_THRESHOLD = 35.0;
+const float TEMP_GUARD_C = 32.0;
 const unsigned long PUMP_DURATION_MS = 3000;
 const unsigned long SYNC_INTERVAL_MS = 3000;
 
 unsigned long lastSyncTime = 0;
+String lastFaceDrawn = "";
+uint16_t lastColorDrawn = 0;
 
 void blinkLed(int times, int ms) {
   for (int i = 0; i < times; i++) {
@@ -63,13 +67,53 @@ void blinkLed(int times, int ms) {
   }
 }
 
+void drawRoundScreen(const String& face, const String& label, uint16_t ringColor, const String& infoLine) {
+  if (face == lastFaceDrawn && ringColor == lastColorDrawn) return;
+  lastFaceDrawn = face;
+  lastColorDrawn = ringColor;
+
+  tft.fillScreen(GC9A01A_BLACK);
+
+  // 外圈狀態光環
+  tft.drawCircle(120, 120, 114, ringColor);
+  tft.drawCircle(120, 120, 112, ringColor);
+
+  // 頂部標題
+  tft.setTextSize(2);
+  tft.setTextColor(GC9A01A_LIGHTGREY);
+  tft.setCursor(58, 36);
+  tft.print("SmartTank");
+
+  // 中央機器人表情
+  tft.setTextSize(3);
+  tft.setTextColor(ringColor);
+  tft.setCursor(26, 98);
+  tft.print(face);
+
+  // 下方狀態文字
+  tft.setTextSize(2);
+  tft.setTextColor(GC9A01A_WHITE);
+  int labelX = max(20, 120 - (int)label.length() * 6);
+  tft.setCursor(labelX, 152);
+  tft.print(label);
+
+  // 底部數值/連線資訊
+  tft.setTextSize(1);
+  tft.setTextColor(GC9A01A_CYAN);
+  int infoX = max(30, 120 - (int)infoLine.length() * 3);
+  tft.setCursor(infoX, 188);
+  tft.print(infoLine);
+}
+
 void runPumpAndLed3Seconds() {
-  Serial.println("💡 [確認] 收到指令！GPIO 2 亮燈 ＋ 水泵啟動 3 秒");
+  Serial.println("💡 [確認] 收到澆水指令！GPIO 2 亮燈 ＋ 水泵啟動 3 秒");
+  drawRoundScreen("( ^ o ^ )", "Watering...", GC9A01A_CYAN, "Pump Active 3s");
   digitalWrite(PIN_STATUS_LED, HIGH);
   digitalWrite(PIN_PUMP_RELAY, HIGH);
   delay(PUMP_DURATION_MS);
   digitalWrite(PIN_PUMP_RELAY, LOW);
   digitalWrite(PIN_STATUS_LED, LOW);
+  lastFaceDrawn = ""; // 強制下次重繪恢復表情
   Serial.println("✅ 執行完成，已熄燈");
 }
 
@@ -85,27 +129,6 @@ String readLightLevel() {
   return "陰天微光";
 }
 
-void drawOled(float soil, float temp, bool waterOk, const String& statusText) {
-  display.clearDisplay();
-  display.setTextColor(SSD1306_WHITE);
-  display.setTextSize(1);
-  display.setCursor(0, 0);
-  display.printf("WiFi:%s %.1fC %.0f%%", WiFi.status() == WL_CONNECTED ? "OK" : "--", temp, soil);
-  display.drawLine(0, 10, 127, 10, SSD1306_WHITE);
-
-  display.setTextSize(2);
-  display.setCursor(10, 22);
-  if (!waterOk) display.print("( X _ X )");
-  else if (temp > TEMP_GUARD_C) display.print("( ;' 0 ')");
-  else if (soil < SOIL_AUTO_THRESHOLD) display.print("( > _ < )");
-  else display.print("( ^ v ^ )");
-
-  display.setTextSize(1);
-  display.setCursor(0, 52);
-  display.print(statusText);
-  display.display();
-}
-
 void setup() {
   Serial.begin(115200);
   pinMode(PIN_STATUS_LED, OUTPUT);
@@ -114,12 +137,12 @@ void setup() {
   digitalWrite(PIN_PUMP_RELAY, LOW);
 
   dht.begin();
-  Wire.begin(21, 22);
-  if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
-    Serial.println("⚠️ 未偵測到 OLED 螢幕");
-  }
 
-  // 自動偵測已儲存的 Wi-Fi；若找不到則開啟熱點 "SmartTank-Setup" 供手機配網
+  // 初始化 1.28" 圓形全彩螢幕
+  tft.begin();
+  tft.setRotation(0);
+  drawRoundScreen("( - _ - )", "Connecting", GC9A01A_YELLOW, "WiFi Setup...");
+
   WiFiManager wm;
   wm.setConfigPortalTimeout(180);
   Serial.println("連線 WiFi 中（若無設定將開啟 SmartTank-Setup 熱點）...");
@@ -131,6 +154,7 @@ void setup() {
 
   Serial.println("\n✅ WiFi 已連線 IP: " + WiFi.localIP().toString());
   blinkLed(3, 80); // 開機連線快閃 3 下
+  drawRoundScreen("( ^ v ^ )", "Online!", GC9A01A_GREEN, WiFi.localIP().toString());
 }
 
 void loop() {
@@ -142,9 +166,9 @@ void loop() {
   bool waterOk = true;
 
   if (!HAS_SENSORS) {
-    // 尚未接感測器：不讀浮動雜訊也不傳假數據，僅回報 ESP32 在線並領取手機指令
     doc["no_sensors"] = true;
     Serial.println("[純主控測試] ESP32 已連線，等待手機指令...");
+    drawRoundScreen("( ^ v ^ )", "Ready", GC9A01A_GREEN, "WiFi Connected");
   } else {
     float soil = readSoilMoisture();
     int waterAdc = analogRead(PIN_WATER_ADC);
@@ -159,17 +183,23 @@ void loop() {
                   soil, waterAdc, waterOk ? "正常" : "缺水", temp, humi, lightLevel.c_str());
 
     String sysStatus = "正常運作中";
+    String infoStr = "Soil:" + String((int)soil) + "% Temp:" + String(temp, 1) + "C";
+
     if (!waterOk) {
       sysStatus = "儲水箱缺水鎖死";
       digitalWrite(PIN_PUMP_RELAY, LOW);
+      drawRoundScreen("( X _ X )", "No Water!", GC9A01A_RED, infoStr);
     } else if (temp > TEMP_GUARD_C) {
       sysStatus = "高溫避險暫緩";
+      drawRoundScreen("( ;' 0 ')", "Too Hot!", GC9A01A_ORANGE, infoStr);
     } else if (soil < SOIL_AUTO_THRESHOLD) {
       sysStatus = "自動滴灌補水";
+      drawRoundScreen("( > _ < )", "Thirsty!", GC9A01A_BLUE, infoStr);
       runPumpAndLed3Seconds();
+    } else {
+      drawRoundScreen("( ^ v ^ )", "Happy", GC9A01A_GREEN, infoStr);
     }
 
-    drawOled(soil, temp, waterOk, sysStatus);
     doc["soil_moisture"] = round(soil * 10) / 10.0;
     doc["temperature"] = round(temp * 10) / 10.0;
     doc["air_humidity"] = round(humi * 10) / 10.0;
@@ -197,9 +227,11 @@ void loop() {
 
           if (testLed) {
             Serial.println("💡 [亮燈測試] 收到儀表板亮燈指令！GPIO 2 恆亮 2.5 秒");
+            drawRoundScreen("( * v * )", "LED TEST!", GC9A01A_YELLOW, "Signal Received!");
             digitalWrite(PIN_STATUS_LED, HIGH);
             delay(2500);
             digitalWrite(PIN_STATUS_LED, LOW);
+            lastFaceDrawn = "";
 
             HTTPClient ackLed;
             if (ackLed.begin(client, TELEMETRY_URL)) {
@@ -214,9 +246,8 @@ void loop() {
           }
 
           if (forcePump && waterOk) {
-            runPumpAndLed3Seconds(); // 💡 收到手機指令 -> GPIO 2 亮燈 3 秒
+            runPumpAndLed3Seconds();
 
-            // 回報執行完畢，清除 force_pump 旗標
             HTTPClient ackHttp;
             if (ackHttp.begin(client, TELEMETRY_URL)) {
               ackHttp.addHeader("Content-Type", "application/json");
