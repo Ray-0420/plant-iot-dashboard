@@ -68,9 +68,12 @@ async function ensureTables(db) {
       )
     `),
   ]);
-  // 舊資料表自動補齊 test_led 欄位
+  // 舊資料表自動補齊 test_led 與 last_ack 欄位
   try {
     await db.prepare("ALTER TABLE status ADD COLUMN test_led INTEGER DEFAULT 0").run();
+  } catch (_) {}
+  try {
+    await db.prepare("ALTER TABLE status ADD COLUMN last_ack TEXT DEFAULT ''").run();
   } catch (_) {}
 }
 
@@ -400,9 +403,32 @@ export default {
       const pumpDone = body.pump_done === true;
       const ledDone = body.led_done === true;
 
-      const current = await env.DB.prepare("SELECT force_pump, test_led, last_water_alert FROM status WHERE id = 1").first();
+      const current = await env.DB.prepare("SELECT force_pump, test_led, last_water_alert, last_ack FROM status WHERE id = 1").first();
       const nextForcePump = pumpDone ? 0 : current.force_pump;
       const nextTestLed = ledDone ? 0 : current.test_led;
+      let nextLastAck = current.last_ack || "";
+
+      // ESP32 回報執行完成時，更新確認訊息並主動透過 LINE 通知使用者
+      if (ledDone || pumpDone) {
+        const targetUserRow = await env.DB.prepare("SELECT value FROM settings WHERE key = 'line_user_id'").first();
+        const targetUser = env.LINE_USER_ID || targetUserRow?.value;
+        if (ledDone) {
+          nextLastAck = `✅ ESP32 已收到亮燈指令並執行 (${nowStr})`;
+          if (env.LINE_CHANNEL_ACCESS_TOKEN && targetUser) {
+            await pushLine(env.LINE_CHANNEL_ACCESS_TOKEN, targetUser, [
+              { type: "text", text: `💡【ESP32 接收確認】\nESP32 已收到「亮燈測試」並亮燈完成！\n🕒 ${nowStr}` },
+            ]);
+          }
+        }
+        if (pumpDone) {
+          nextLastAck = `✅ ESP32 已收到澆水指令並執行 (${nowStr})`;
+          if (env.LINE_CHANNEL_ACCESS_TOKEN && targetUser) {
+            await pushLine(env.LINE_CHANNEL_ACCESS_TOKEN, targetUser, [
+              { type: "text", text: `💧【ESP32 接收確認】\nESP32 已收到「強制澆水」並完成 3 秒執行！\n🕒 ${nowStr}` },
+            ]);
+          }
+        }
+      }
 
       // 純主控測試模式 (ESP32 尚未接感測器)：不寫入假數據，只更新連線狀態與回傳指令
       if (body.no_sensors === true) {
@@ -410,9 +436,9 @@ export default {
           UPDATE status
           SET soil_moisture = NULL, temperature = NULL, air_humidity = NULL,
               light_level = '純主控測試', water_ok = 1, system_status = 'ESP32 已連線 (測試中)',
-              force_pump = ?, test_led = ?, updated_at = ?
+              force_pump = ?, test_led = ?, last_ack = ?, updated_at = ?
           WHERE id = 1
-        `).bind(nextForcePump, nextTestLed, nowStr).run();
+        `).bind(nextForcePump, nextTestLed, nextLastAck, nowStr).run();
 
         return jsonResponse({
           status: "ok",
@@ -448,9 +474,9 @@ export default {
       await env.DB.prepare(`
         UPDATE status
         SET soil_moisture = ?, temperature = ?, air_humidity = ?, light_level = ?,
-            water_ok = ?, system_status = ?, force_pump = ?, test_led = ?, last_water_alert = ?, updated_at = ?
+            water_ok = ?, system_status = ?, force_pump = ?, test_led = ?, last_ack = ?, last_water_alert = ?, updated_at = ?
         WHERE id = 1
-      `).bind(soil, temp, humi, light, waterOk, sysStatus, nextForcePump, nextTestLed, nextAlertTs, nowStr).run();
+      `).bind(soil, temp, humi, light, waterOk, sysStatus, nextForcePump, nextTestLed, nextLastAck, nextAlertTs, nowStr).run();
 
       if (soil !== null && temp !== null && humi !== null) {
         await env.DB.prepare(
