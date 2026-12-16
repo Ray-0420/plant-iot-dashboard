@@ -16,9 +16,10 @@
 #include <WiFiClientSecure.h>
 #include <ArduinoJson.h>
 #include <SPI.h>
+#include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_GC9A01A.h>
-#include <DHT.h>
+#include <Adafruit_AHTX0.h>
 
 // ==================== 1. 雲端 API 與模式設定 ====================
 const char* TELEMETRY_URL = "https://plant-iot-api.bqcgnbp9m4.workers.dev/api/telemetry";
@@ -42,8 +43,8 @@ const char* TELEMETRY_URL = "https://plant-iot-api.bqcgnbp9m4.workers.dev/api/te
 // 使用軟體 SPI 指定腳位 (CS=5, DC=16, MOSI/SDA=23, SCLK/SCL=18, RST=4)
 Adafruit_GC9A01A tft(TFT_CS, TFT_DC, 23, 18, TFT_RST);
 
-#define DHTTYPE DHT11
-DHT dht(PIN_DHT, DHTTYPE);
+Adafruit_AHTX0 aht;
+bool ahtReady = false;
 
 // ==================== 3. 校正與避險門檻 ====================
 const int SOIL_DRY_ADC = 3200;          // 空氣極乾讀值 (對齊計畫書)
@@ -136,7 +137,9 @@ void setup() {
   digitalWrite(PIN_STATUS_LED, LOW);
   digitalWrite(PIN_PUMP_RELAY, LOW);
 
-  dht.begin();
+  Wire.begin(21, 22);
+  ahtReady = aht.begin();
+  Serial.println(ahtReady ? "✅ AHT2X 溫濕度初始化成功" : "⚠️ 未偵測到 AHT2X");
 
   // 初始化 1.28" 圓形全彩螢幕
   tft.begin();
@@ -173,10 +176,15 @@ void loop() {
     float soil = readSoilMoisture();
     int waterAdc = analogRead(PIN_WATER_ADC);
     waterOk = (waterAdc >= WATER_LOW_ADC);
-    float temp = dht.readTemperature();
-    float humi = dht.readHumidity();
-    if (isnan(temp)) temp = 0.0;
-    if (isnan(humi)) humi = 0.0;
+    float temp = 0.0;
+    float humi = 0.0;
+    if (ahtReady || aht.begin()) {
+      ahtReady = true;
+      sensors_event_t humidityEvent, tempEvent;
+      aht.getEvent(&humidityEvent, &tempEvent);
+      temp = tempEvent.temperature;
+      humi = humidityEvent.relative_humidity;
+    }
     String lightLevel = readLightLevel();
 
     Serial.printf("[感測] 土壤:%.1f%% 水位ADC:%d(%s) 氣溫:%.1fC 濕度:%.1f%% 光照:%s\n",
