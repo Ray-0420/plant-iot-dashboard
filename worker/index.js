@@ -8,7 +8,7 @@
  * - GEMINI_API_KEY: Google Gemini API Key (選填，留空使用內建農藝規則庫)
  */
 
-const LIFF_URL = "https://liff.line.me/2012912092-a6yVWw6O";
+const LIFF_URL = "https://liff.line.me/2012912092-a6yVWw6O?v=5";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -109,156 +109,107 @@ async function pushLine(token, userId, messages) {
   });
 }
 
-// 產生 LINE 狀態 Flex Message 卡片 (含土壤濕度進度條，未連線顯示 --)
-function buildStatusFlex(s) {
+// 產生 LINE 狀態 Flex Message 卡片 (極簡無截斷、無 Emoji)
+function buildStatusFlex(s, isOnline = false) {
   const waterOk = Boolean(s.water_ok);
-  const hasSoil = s.soil_moisture !== null && s.soil_moisture !== undefined;
-  const hasTemp = s.temperature !== null && s.temperature !== undefined;
-  const hasHumi = s.air_humidity !== null && s.air_humidity !== undefined;
+  const hasSoil = isOnline && s.soil_moisture !== null && s.soil_moisture !== undefined;
+  const hasTemp = isOnline && s.temperature !== null && s.temperature !== undefined;
+  const hasHumi = isOnline && s.air_humidity !== null && s.air_humidity !== undefined;
 
-  const soil = hasSoil ? Math.min(100, Math.max(0, Math.round(Number(s.soil_moisture)))) : 0;
-  const soilText = hasSoil ? `${soil}%` : "--";
-  const tempText = hasTemp ? `${s.temperature}°C` : "--";
-  const humiText = hasHumi ? `${s.air_humidity}%` : "--";
+  const soilText = hasSoil ? `${Math.round(Number(s.soil_moisture))} %` : "-- %";
+  const tempText = hasTemp ? `${s.temperature} °C` : "-- °C";
+  const humiText = hasHumi ? `${s.air_humidity} %` : "-- %";
+  const lightText = isOnline && s.light_level && s.light_level !== "等待硬體連線" && s.light_level !== "純主控測試"
+    ? s.light_level
+    : "--";
 
-  const statusColor = !waterOk ? "#E11D48" : (hasTemp && s.temperature > 32) ? "#D97706" : "#059669";
-  const statusLabel = !waterOk
-    ? "⚠️ 儲水箱缺水鎖死"
-    : (hasTemp && s.temperature > 32)
-    ? "☀️ 高溫避險暫緩"
-    : s.system_status || "等待硬體連線";
-  const soilBarColor = !hasSoil ? "#D1D5DB" : soil < 35 ? "#E11D48" : soil <= 75 ? "#10B981" : "#0EA5E9";
+  const timeMatch = (s.updated_at || "").match(/(\d{1,2}:\d{2})/);
+  const shortTime = timeMatch ? timeMatch[1] : "--:--";
+  const connText = isOnline ? "● 已連線" : "○ 離線";
+  const connColor = isOnline ? "#10B981" : "#6B7280";
 
   return {
     type: "flex",
-    altText: `智慧種植助手狀態：${statusLabel}`,
+    altText: `植物即時狀態（${isOnline ? "已連線" : "離線"}）`,
     contents: {
       type: "bubble",
       size: "mega",
       header: {
         type: "box",
-        layout: "vertical",
-        backgroundColor: "#F4F6F8",
+        layout: "horizontal",
+        backgroundColor: "#F7F8FA",
         paddingAll: "16px",
         contents: [
           {
-            type: "box",
-            layout: "horizontal",
-            contents: [
-              {
-                type: "text",
-                text: "🌱 智慧種植助手",
-                weight: "bold",
-                size: "lg",
-                color: "#111827",
-                flex: 1,
-              },
-              {
-                type: "text",
-                text: "太陽能 5.0V",
-                size: "xxs",
-                color: "#D97706",
-                weight: "bold",
-                align: "end",
-                gravity: "center",
-              },
-            ],
+            type: "text",
+            text: "植物即時狀態",
+            weight: "bold",
+            size: "md",
+            color: "#111827",
+            flex: 1,
           },
           {
             type: "text",
-            text: statusLabel,
+            text: connText,
             size: "xs",
             weight: "bold",
-            color: statusColor,
-            margin: "xs",
+            color: connColor,
+            align: "end",
+            gravity: "center",
           },
         ],
       },
       body: {
         type: "box",
         layout: "vertical",
-        spacing: "md",
+        spacing: "sm",
         paddingAll: "16px",
         contents: [
           {
             type: "box",
-            layout: "vertical",
-            spacing: "xs",
-            contents: [
-              {
-                type: "box",
-                layout: "horizontal",
-                contents: [
-                  { type: "text", text: "💧 土壤含水率", size: "sm", color: "#6B7280", flex: 1 },
-                  { type: "text", text: soilText, size: "md", weight: "bold", color: soilBarColor, align: "end" },
-                ],
-              },
-              {
-                type: "box",
-                layout: "vertical",
-                backgroundColor: "#E5E7EB",
-                height: "8px",
-                cornerRadius: "4px",
-                contents: [
-                  {
-                    type: "box",
-                    layout: "vertical",
-                    backgroundColor: soilBarColor,
-                    height: "8px",
-                    cornerRadius: "4px",
-                    width: `${hasSoil ? Math.max(5, soil) : 0}%`,
-                    contents: [],
-                  },
-                ],
-              },
-            ],
-          },
-          { type: "separator", color: "#F3F4F6" },
-          {
-            type: "box",
             layout: "horizontal",
             contents: [
-              { type: "text", text: "🌡️ 環境氣溫", size: "sm", color: "#6B7280", flex: 1 },
-              { type: "text", text: tempText, size: "sm", weight: "bold", color: "#111827", align: "end" },
+              { type: "text", text: "土壤濕度", size: "sm", color: "#6B7280", flex: 1 },
+              { type: "text", text: soilText, size: "sm", weight: "bold", color: "#111827", align: "end" },
             ],
           },
           {
             type: "box",
             layout: "horizontal",
             contents: [
-              { type: "text", text: "🌫️ 空氣濕度", size: "sm", color: "#6B7280", flex: 1 },
-              { type: "text", text: humiText, size: "sm", weight: "bold", color: "#111827", align: "end" },
+              { type: "text", text: "環境溫濕度", size: "sm", color: "#6B7280", flex: 1 },
+              { type: "text", text: `${tempText} / ${humiText}`, size: "sm", weight: "bold", color: "#111827", align: "end" },
             ],
           },
           {
             type: "box",
             layout: "horizontal",
             contents: [
-              { type: "text", text: "☀️ 日照狀態", size: "sm", color: "#6B7280", flex: 1 },
-              { type: "text", text: s.light_level || "正常日照", size: "sm", weight: "bold", color: "#111827", align: "end" },
+              { type: "text", text: "環境光照", size: "sm", color: "#6B7280", flex: 1 },
+              { type: "text", text: lightText, size: "sm", weight: "bold", color: "#111827", align: "end" },
             ],
           },
           {
             type: "box",
             layout: "horizontal",
             contents: [
-              { type: "text", text: "🚰 儲水箱狀態", size: "sm", color: "#6B7280", flex: 1 },
+              { type: "text", text: "儲水箱", size: "sm", color: "#6B7280", flex: 1 },
               {
                 type: "text",
-                text: waterOk ? "存水正常" : "⚠️ 缺水見底",
+                text: waterOk ? "存水正常" : "請補充水源",
                 size: "sm",
                 weight: "bold",
-                color: waterOk ? "#059669" : "#E11D48",
+                color: waterOk ? "#111827" : "#D97706",
                 align: "end",
               },
             ],
           },
           {
             type: "text",
-            text: `更新時間：${s.updated_at}`,
+            text: `更新於 ${shortTime}`,
             size: "xxs",
             color: "#9CA3AF",
-            margin: "sm",
+            margin: "md",
           },
         ],
       },
@@ -271,15 +222,15 @@ function buildStatusFlex(s) {
           {
             type: "button",
             style: "primary",
-            color: waterOk ? "#059669" : "#9CA3AF",
+            color: waterOk ? "#15803D" : "#9CA3AF",
             height: "sm",
-            action: { type: "message", label: waterOk ? "🌱 強制澆水" : "⛔ 缺水鎖死", text: "澆水" },
+            action: { type: "message", label: "立即澆水", text: "立即澆水" },
           },
           {
             type: "button",
             style: "secondary",
             height: "sm",
-            action: { type: "uri", label: "📊 開啟儀表板", uri: LIFF_URL },
+            action: { type: "uri", label: "查看面板", uri: LIFF_URL },
           },
         ],
       },
@@ -548,10 +499,12 @@ export default {
         if (event.type === "message" && event.message?.type === "text") {
           const text = event.message.text.trim();
           const row = await env.DB.prepare("SELECT * FROM status WHERE id = 1").first();
+          const nowSec = Math.floor(Date.now() / 1000);
+          const isOnline = Boolean(row.last_heartbeat && (nowSec - row.last_heartbeat <= 15));
 
-          if (["狀態", "水箱", "查詢", "儀表板"].includes(text)) {
-            await replyLine(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, [buildStatusFlex(row)]);
-          } else if (["澆水", "強制澆水", "補水"].includes(text)) {
+          if (["狀態", "即時狀態", "水箱", "查詢", "儀表板"].includes(text)) {
+            await replyLine(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, [buildStatusFlex(row, isOnline)]);
+          } else if (["澆水", "立即澆水", "強制澆水", "補水"].includes(text)) {
             if (!row.water_ok) {
               await replyLine(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, [
                 { type: "text", text: "❌ 儲水箱目前缺水見底，為避免馬達空轉乾燒，已禁止澆水！請先加水。" },
