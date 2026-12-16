@@ -124,9 +124,7 @@ float readSoilMoisture() {
 
 String readLightLevel() {
   int raw = analogRead(PIN_LDR_ADC);
-  if (raw > 2800) return "強烈日照";
-  if (raw > 1200) return "正常日照";
-  return "陰天微光";
+  return String(raw);
 }
 
 void setup() {
