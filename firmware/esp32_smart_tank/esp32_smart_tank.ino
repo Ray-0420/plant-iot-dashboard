@@ -25,7 +25,7 @@ const char* TELEMETRY_URL = "https://plant-iot-api.bqcgnbp9m4.workers.dev/api/te
 
 // false = 尚未接環境感測器（純主控連線 ＋ 圓形螢幕 ＋ 亮燈測試，不上報假數據）
 // true  = 已接上所有感測器（讀取真實土壤/DHT11/水位/光照）
-#define HAS_SENSORS false
+#define HAS_SENSORS true
 
 // ==================== 2. 腳位定義 ====================
 #define PIN_STATUS_LED  2    // ESP32 板載藍燈
@@ -39,8 +39,8 @@ const char* TELEMETRY_URL = "https://plant-iot-api.bqcgnbp9m4.workers.dev/api/te
 #define TFT_CS   5
 #define TFT_DC   16
 #define TFT_RST  4
-// SCL = 18, SDA = 23 (ESP32 硬體 VSPI 預設腳位)
-Adafruit_GC9A01A tft(TFT_CS, TFT_DC, TFT_RST);
+// 使用軟體 SPI 指定腳位 (CS=5, DC=16, MOSI/SDA=23, SCLK/SCL=18, RST=4)
+Adafruit_GC9A01A tft(TFT_CS, TFT_DC, 23, 18, TFT_RST);
 
 #define DHTTYPE DHT11
 DHT dht(PIN_DHT, DHTTYPE);
@@ -133,6 +133,8 @@ void setup() {
   Serial.begin(115200);
   pinMode(PIN_STATUS_LED, OUTPUT);
   pinMode(PIN_PUMP_RELAY, OUTPUT);
+  pinMode(17, OUTPUT);
+  digitalWrite(17, HIGH); // 讓 D17 固定輸出 3.3V 供螢幕 BLK 背光使用
   digitalWrite(PIN_STATUS_LED, LOW);
   digitalWrite(PIN_PUMP_RELAY, LOW);
 
