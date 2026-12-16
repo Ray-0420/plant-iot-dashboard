@@ -516,9 +516,9 @@
     }
 
     function formatShortTime(str) {
-      if (!str || str === "尚未連線") return "--:--";
-      const match = str.match(/(\d{1,2}:\d{2})/);
-      return match ? match[1] : "--:--";
+      if (!str || str === "尚未連線") return "--:--:--";
+      const match = str.match(/(\d{1,2}:\d{2}:\d{2})/);
+      return match ? match[1] : "--:--:--";
     }
 
     function handleStatusUpdate(data) {
@@ -530,7 +530,8 @@
       const statusText = document.getElementById("headerStatusText");
       const timeShort = formatShortTime(currentStatus.updated_at);
       if (isOnline) {
-        dot.className = "w-1.5 h-1.5 rounded-full bg-[#10B981]";
+        dot.className = "w-2 h-2 rounded-full bg-[#10B981] transition-transform duration-300 scale-125";
+        setTimeout(() => { dot.className = "w-1.5 h-1.5 rounded-full bg-[#10B981] transition-transform duration-300"; }, 300);
         statusText.textContent = `已連線 ${timeShort}`;
       } else {
         dot.className = "w-1.5 h-1.5 rounded-full bg-[#6B7280]";
