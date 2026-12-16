@@ -87,6 +87,11 @@
 </head>
 <body class="font-sans antialiased pb-10">
 
+  <!-- 頂部 3 秒自動更新進度條 -->
+  <div class="fixed top-0 left-0 right-0 h-[2.5px] bg-[#EAECEF] z-50">
+    <div id="pollProgressBar" class="h-full bg-[#15803D] w-0"></div>
+  </div>
+
   <div class="max-w-lg mx-auto px-4 pt-3 space-y-3">
 
     <!-- ==================== 區塊 1：頂部單行緊湊狀態列 (高度 40px) ==================== -->
@@ -506,8 +511,22 @@
     }
 
     // ==================== 輪詢狀態 ====================
+    function restartPollProgress() {
+      const bar = document.getElementById("pollProgressBar");
+      if (!bar) return;
+      bar.style.transition = "none";
+      bar.style.width = "0%";
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          bar.style.transition = "width 3s linear";
+          bar.style.width = "100%";
+        });
+      });
+    }
+
     async function fetchStatus() {
       if (isSimulatorActive) return;
+      restartPollProgress();
       try {
         const res = await fetch(`${API_BASE}/api/status`);
         if (!res.ok) throw new Error(res.status);
