@@ -371,7 +371,13 @@
 
       <!-- 3. 馬達、保護與螢幕測試 -->
       <div class="rounded-[12px] bg-gray-900/90 border border-gray-800 p-3 space-y-2.5 text-[12px]">
-        <div class="font-mono text-[11px] text-gray-400">HARDWARE & ALERT TESTS</div>
+        <div class="flex items-center justify-between">
+          <span class="font-mono text-[11px] text-gray-400">HARDWARE & ALERT TESTS</span>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer text-emerald-400 font-medium">
+            <input type="checkbox" id="forceWaterOkToggle" onchange="toggleForceWaterOk()" class="accent-[#15803D]">
+            <span>強制水箱有水</span>
+          </label>
+        </div>
         <div class="grid grid-cols-2 gap-2">
           <button onclick="forcePumpDev()" class="py-2 px-3 rounded-[10px] bg-[#15803D] hover:bg-[#166534] text-white font-medium">強制馬達轉動</button>
           <button onclick="resetCooldownLock()" class="py-2 px-3 rounded-[10px] bg-gray-800 hover:bg-gray-700 font-medium">重置冷卻鎖定</button>
@@ -951,6 +957,20 @@
         light_level: "充足",
         water_ok: waterOk
       });
+    }
+
+    async function toggleForceWaterOk() {
+      const enabled = document.getElementById("forceWaterOkToggle").checked;
+      try {
+        const res = await fetch(`${API_BASE}/api/water-override`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled })
+        });
+        if (!res.ok) throw new Error(res.status);
+        showToast(enabled ? "已開啟：強制水箱有水" : "已關閉：恢復真實水位");
+        fetchStatus();
+      } catch (_) { showToast("設定失敗"); }
     }
 
     async function forcePumpDev() {

@@ -81,6 +81,9 @@ async function ensureTables(db) {
   try {
     await db.prepare("ALTER TABLE status ADD COLUMN last_heartbeat INTEGER DEFAULT 0").run();
   } catch (_) {}
+  try {
+    await db.prepare("ALTER TABLE status ADD COLUMN force_water_ok INTEGER DEFAULT 0").run();
+  } catch (_) {}
 }
 
 // 發送 LINE Reply 訊息
@@ -369,6 +372,16 @@ export default {
       return jsonResponse({ status: "ok", screen_mode: mode });
     }
 
+    // 3.8 POST /api/water-override (開發模式：強制讓系統以為水箱有水)
+    if (path === "/api/water-override" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const val = body.enabled ? 1 : 0;
+      await env.DB.prepare("UPDATE status SET force_water_ok = ?, water_ok = CASE WHEN ? = 1 THEN 1 ELSE water_ok END WHERE id = 1")
+        .bind(val, val)
+        .run();
+      return jsonResponse({ status: "ok", force_water_ok: Boolean(val) });
+    }
+
     // 重置資料庫為未連線空狀態
     if (path === "/api/reset" && request.method === "POST") {
       await env.DB.batch([
@@ -392,10 +405,11 @@ export default {
       const pumpDone = body.pump_done === true;
       const ledDone = body.led_done === true;
 
-      const current = await env.DB.prepare("SELECT force_pump, test_led, last_water_alert, last_ack, screen_mode FROM status WHERE id = 1").first();
+      const current = await env.DB.prepare("SELECT force_pump, test_led, last_water_alert, last_ack, screen_mode, force_water_ok FROM status WHERE id = 1").first();
       const nextForcePump = pumpDone ? 0 : current.force_pump;
       const nextTestLed = ledDone ? 0 : current.test_led;
       const screenMode = current.screen_mode || "auto";
+      const overrideWaterOk = Boolean(current.force_water_ok);
       let nextLastAck = current.last_ack || "";
 
       // ESP32 回報執行完成時，更新確認訊息並主動透過 LINE 通知使用者
@@ -443,8 +457,10 @@ export default {
       const temp = body.temperature !== undefined && body.temperature !== null ? Number(body.temperature) : null;
       const humi = body.air_humidity !== undefined && body.air_humidity !== null ? Number(body.air_humidity) : null;
       const light = body.light_level || "正常日照";
-      const waterOk = body.water_ok === false ? 0 : 1;
-      const sysStatus = body.system_status || (waterOk ? (temp !== null && temp > 32 ? "高溫避險暫緩" : "正常運作中") : "儲水箱缺水鎖死");
+      const waterOk = overrideWaterOk ? 1 : (body.water_ok === false ? 0 : 1);
+      const sysStatus = overrideWaterOk
+        ? "正常運作中 (測試有水)"
+        : (body.system_status || (waterOk ? (temp !== null && temp > 32 ? "高溫避險暫緩" : "正常運作中") : "儲水箱缺水鎖死"));
 
       // 若水箱缺水且距離上次推播超過 2 小時 (7200 秒)，主動發送 LINE 警報
       let nextAlertTs = current.last_water_alert || 0;
