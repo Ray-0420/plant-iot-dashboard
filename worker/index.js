@@ -323,6 +323,7 @@ export default {
         water_ok: Boolean(row.water_ok),
         force_pump: Boolean(row.force_pump),
         test_led: Boolean(row.test_led),
+        force_water_ok: Boolean(row.force_water_ok),
       });
     }
 
@@ -404,12 +405,17 @@ export default {
       const nowSec = Math.floor(Date.now() / 1000);
       const pumpDone = body.pump_done === true;
       const ledDone = body.led_done === true;
+      const isBoot = body.boot === true;
 
       const current = await env.DB.prepare("SELECT force_pump, test_led, last_water_alert, last_ack, screen_mode, force_water_ok FROM status WHERE id = 1").first();
       const nextForcePump = pumpDone ? 0 : current.force_pump;
       const nextTestLed = ledDone ? 0 : current.test_led;
       const screenMode = current.screen_mode || "auto";
-      const overrideWaterOk = Boolean(current.force_water_ok);
+      // 每次 ESP32 重啟/重刷 (boot=true) 自動關閉工程模式「強制有水」
+      const overrideWaterOk = isBoot ? false : Boolean(current.force_water_ok);
+      if (isBoot) {
+        await env.DB.prepare("UPDATE status SET force_water_ok = 0 WHERE id = 1").run();
+      }
       let nextLastAck = current.last_ack || "";
 
       // ESP32 回報執行完成時，更新確認訊息並主動透過 LINE 通知使用者
@@ -495,6 +501,7 @@ export default {
         status: "ok",
         force_pump: Boolean(nextForcePump),
         test_led: Boolean(nextTestLed),
+        force_water_ok: overrideWaterOk,
         water_ok: Boolean(waterOk),
       });
     }

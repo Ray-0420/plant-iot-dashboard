@@ -56,6 +56,9 @@ const unsigned long PUMP_DURATION_MS = 3000;
 const unsigned long SYNC_INTERVAL_MS = 3000;
 
 unsigned long lastSyncTime = 0;
+unsigned long lastAutoWaterTime = 0;
+const unsigned long AUTO_WATER_COOLDOWN_MS = 30000; // 自動澆水後至少冷卻 30 秒
+bool isFirstBootSync = true;
 String lastFaceDrawn = "";
 uint16_t lastColorDrawn = 0;
 
@@ -201,10 +204,11 @@ void loop() {
     } else if (temp > TEMP_GUARD_C) {
       sysStatus = "高溫避險暫緩";
       drawRoundScreen("( ;' 0 ')", "Too Hot!", GC9A01A_ORANGE, infoStr);
-    } else if (soil < SOIL_AUTO_THRESHOLD) {
+    } else if (soil < SOIL_AUTO_THRESHOLD && (now - lastAutoWaterTime > AUTO_WATER_COOLDOWN_MS)) {
       sysStatus = "自動滴灌補水";
       drawRoundScreen("( > _ < )", "Thirsty!", GC9A01A_BLUE, infoStr);
       runPumpAndLed3Seconds();
+      lastAutoWaterTime = millis();
     } else {
       drawRoundScreen("( ^ v ^ )", "Happy", GC9A01A_GREEN, infoStr);
     }
@@ -224,6 +228,10 @@ void loop() {
 
     if (http.begin(client, TELEMETRY_URL)) {
       http.addHeader("Content-Type", "application/json");
+      if (isFirstBootSync) {
+        doc["boot"] = true;
+        isFirstBootSync = false;
+      }
       String payload;
       serializeJson(doc, payload);
       int code = http.POST(payload);
@@ -233,7 +241,9 @@ void loop() {
         if (!deserializeJson(resDoc, http.getString())) {
           bool forcePump = resDoc["force_pump"] | false;
           bool testLed = resDoc["test_led"] | false;
+          bool forceWaterOk = resDoc["force_water_ok"] | false;
           const char* screenMode = resDoc["screen_mode"] | "auto";
+          if (forceWaterOk) waterOk = true;
 
           if (strcmp(screenMode, "happy") == 0) {
             drawRoundScreen("( ^ v ^ )", "Happy", GC9A01A_GREEN, "Dev Test Mode");

@@ -492,7 +492,15 @@
     }
 
     function openDevDrawer() { document.getElementById('devDrawerBackdrop').classList.remove('hidden'); }
-    function closeDevDrawer() { document.getElementById('devDrawerBackdrop').classList.add('hidden'); }
+    function closeDevDrawer() {
+      document.getElementById('devDrawerBackdrop').classList.add('hidden');
+      // 關閉工程模式抽屜時，自動關閉「強制水箱有水」
+      const cb = document.getElementById("forceWaterOkToggle");
+      if (cb && cb.checked) {
+        cb.checked = false;
+        toggleForceWaterOk();
+      }
+    }
 
     // ==================== 分頁切換 ====================
     function switchMainTab(tab) {
@@ -578,6 +586,10 @@
       document.getElementById("devEspRssi").textContent = currentStatus.rssi ? `${currentStatus.rssi} dBm` : "--";
       document.getElementById("devLastHeartbeat").textContent = currentStatus.updated_at || "--";
       document.getElementById("devLastAck").textContent = currentStatus.last_ack || "--";
+      const fwToggle = document.getElementById("forceWaterOkToggle");
+      if (fwToggle && currentStatus.force_water_ok !== undefined) {
+        fwToggle.checked = Boolean(currentStatus.force_water_ok);
+      }
     }
 
     function updateHeroCard(s) {
