@@ -341,35 +341,7 @@
         <div class="flex justify-between"><span class="text-gray-400">Last ACK</span><span id="devLastAck" class="text-emerald-400 truncate max-w-[200px]">--</span></div>
       </div>
 
-      <!-- 2. 虛擬感測器推播 -->
-      <div class="rounded-[12px] bg-gray-900/90 border border-gray-800 p-3 space-y-2.5 text-[12px]">
-        <div class="flex items-center justify-between">
-          <span class="font-mono text-[11px] text-gray-400">VIRTUAL SENSOR OVERRIDE</span>
-          <label class="inline-flex items-center gap-1.5 cursor-pointer">
-            <input type="checkbox" id="simModeToggle" onchange="toggleSimulatorMode()" class="accent-[#15803D]">
-            <span>啟用模擬</span>
-          </label>
-        </div>
-        <div class="space-y-2">
-          <div>
-            <div class="flex justify-between mb-1"><span>土壤濕度</span><span id="simMoistLabel" class="font-mono">52%</span></div>
-            <input type="range" id="simMoistRange" min="5" max="95" value="52" oninput="onSimulatorChange()" class="w-full accent-[#15803D]">
-          </div>
-          <div>
-            <div class="flex justify-between mb-1"><span>環境溫度</span><span id="simTempLabel" class="font-mono">26.5°C</span></div>
-            <input type="range" id="simTempRange" min="15" max="42" step="0.5" value="26.5" oninput="onSimulatorChange()" class="w-full accent-[#D97706]">
-          </div>
-          <div class="flex items-center justify-between">
-            <span>水箱水位</span>
-            <div class="flex gap-3">
-              <label><input type="radio" name="simWaterRadio" value="ok" checked onchange="onSimulatorChange()"> 正常</label>
-              <label class="text-amber-400"><input type="radio" name="simWaterRadio" value="empty" onchange="onSimulatorChange()"> 缺水</label>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 3. 馬達、保護與螢幕測試 -->
+      <!-- 2. 馬達、保護與螢幕測試 -->
       <div class="rounded-[12px] bg-gray-900/90 border border-gray-800 p-3 space-y-2.5 text-[12px]">
         <div class="flex items-center justify-between">
           <span class="font-mono text-[11px] text-gray-400">HARDWARE & ALERT TESTS</span>
@@ -1045,8 +1017,16 @@
         enableDevMode(false);
       }
 
-      fetchStatus();
-      fetchHistory();
+      // 每次刷新網頁自動取消「強制水箱有水」模擬狀態
+      fetch(`${API_BASE}/api/water-override`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: false })
+      }).finally(() => {
+        fetchStatus();
+        fetchHistory();
+      });
+
       setInterval(fetchStatus, 3000);
       setInterval(fetchHistory, 30000);
     });
