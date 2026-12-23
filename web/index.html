@@ -357,6 +357,13 @@
           <button onclick="triggerLineTestAlert()" class="py-2 px-3 rounded-[10px] bg-gray-800 hover:bg-gray-700 font-medium">LINE 推播測試</button>
         </div>
         <button onclick="resetCloudState()" class="w-full py-2 px-3 rounded-[10px] bg-gray-800 hover:bg-gray-700 text-rose-300 font-medium">清空雲端紀錄</button>
+        <div class="pt-1 border-t border-gray-800">
+          <div class="text-[11px] text-gray-400 mb-1.5">模擬土壤數據 (即時觸發自動澆水)</div>
+          <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+            <button onclick="setSimSoil(20)" class="py-1.5 px-2 rounded-lg bg-[#D97706] hover:bg-[#B45309] text-white font-medium">模擬乾燥 20%</button>
+            <button onclick="setSimSoil(-1)" class="py-1.5 px-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-200 font-medium">恢復真實感測</button>
+          </div>
+        </div>
         <div class="pt-1">
           <div class="text-[11px] text-gray-400 mb-1.5">圓形螢幕表情測試</div>
           <div class="grid grid-cols-5 gap-1.5 text-[11px]">
@@ -466,12 +473,17 @@
     function openDevDrawer() { document.getElementById('devDrawerBackdrop').classList.remove('hidden'); }
     function closeDevDrawer() {
       document.getElementById('devDrawerBackdrop').classList.add('hidden');
-      // 關閉工程模式抽屜時，自動關閉「強制水箱有水」
+      // 關閉工程模式抽屜時，自動關閉「強制水箱有水」與「模擬土壤濕度」
       const cb = document.getElementById("forceWaterOkToggle");
       if (cb && cb.checked) {
         cb.checked = false;
         toggleForceWaterOk();
       }
+      fetch(`${API_BASE}/api/sim-soil`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ soil: -1 })
+      }).catch(() => {});
     }
 
     // ==================== 分頁切換 ====================
@@ -576,6 +588,9 @@
       } else if (s.water_ok === false) {
         face.textContent = "( X _ X )";
         desc.textContent = "水箱缺水，請補充水源";
+      } else if (s.system_status === "土壤感測異常") {
+        face.textContent = "( ? _ ? )";
+        desc.textContent = "土壤感測異常，請檢查接線";
       } else if (hasTemp && Number(s.temperature) > 32) {
         face.textContent = "( ;' 0 ')";
         desc.textContent = "環境偏熱，暫緩給水";
@@ -957,6 +972,19 @@
       } catch (_) { showToast("設定失敗"); }
     }
 
+    async function setSimSoil(soil) {
+      try {
+        const res = await fetch(`${API_BASE}/api/sim-soil`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ soil })
+        });
+        if (!res.ok) throw new Error(res.status);
+        showToast(soil >= 0 ? `已送出模擬土壤 ${soil}%` : "已恢復真實土壤感測");
+        fetchStatus();
+      } catch (_) { showToast("設定失敗"); }
+    }
+
     async function forcePumpDev() {
       try {
         const res = await fetch(`${API_BASE}/api/pump`, {
@@ -1017,12 +1045,19 @@
         enableDevMode(false);
       }
 
-      // 每次刷新網頁自動取消「強制水箱有水」模擬狀態
-      fetch(`${API_BASE}/api/water-override`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enabled: false })
-      }).finally(() => {
+      // 每次刷新網頁自動取消「強制水箱有水」與「模擬土壤濕度」
+      Promise.all([
+        fetch(`${API_BASE}/api/water-override`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: false })
+        }),
+        fetch(`${API_BASE}/api/sim-soil`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ soil: -1 })
+        })
+      ]).finally(() => {
         fetchStatus();
         fetchHistory();
       });

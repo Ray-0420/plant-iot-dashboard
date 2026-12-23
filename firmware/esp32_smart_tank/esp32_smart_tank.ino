@@ -59,6 +59,8 @@ unsigned long lastSyncTime = 0;
 unsigned long lastAutoWaterTime = 0;
 const unsigned long AUTO_WATER_COOLDOWN_MS = 30000; // 自動澆水後至少冷卻 30 秒
 bool isFirstBootSync = true;
+bool lastForceWaterOk = false;
+int lastSimSoil = -1;
 String lastFaceDrawn = "";
 uint16_t lastColorDrawn = 0;
 
@@ -177,9 +179,19 @@ void loop() {
     Serial.println("[純主控測試] ESP32 已連線，等待手機指令...");
     drawRoundScreen("( ^ v ^ )", "Ready", GC9A01A_GREEN, "WiFi Connected");
   } else {
-    float soil = readSoilMoisture();
+    int soilRaw = analogRead(PIN_SOIL_ADC);
+    bool soilFault = (soilRaw < 200 || soilRaw > 4000);
+    float soil = soilFault ? 0.0 : constrain(map(soilRaw, SOIL_DRY_ADC, SOIL_WET_ADC, 0, 100), 0.0, 100.0);
+
+    // 工程模式模擬土壤濕度覆寫 (sim_soil: 0~100)
+    if (lastSimSoil >= 0) {
+      soil = lastSimSoil;
+      soilFault = false;
+    }
+
     int waterAdc = analogRead(PIN_WATER_ADC);
-    waterOk = (waterAdc >= WATER_LOW_ADC);
+    bool rawWaterOk = (waterAdc >= WATER_LOW_ADC);
+    waterOk = rawWaterOk || lastForceWaterOk;
     float temp = 0.0;
     float humi = 0.0;
     if (ahtReady || aht.begin()) {
@@ -191,16 +203,22 @@ void loop() {
     }
     String lightLevel = readLightLevel();
 
-    Serial.printf("[感測] 土壤:%.1f%% 水位ADC:%d(%s) 氣溫:%.1fC 濕度:%.1f%% 光照:%s\n",
-                  soil, waterAdc, waterOk ? "正常" : "缺水", temp, humi, lightLevel.c_str());
+    Serial.printf("[感測] 土壤RAW:%d(%.1f%%%s) 水位ADC:%d(%s) 氣溫:%.1fC 濕度:%.1f%% 光照:%s\n",
+                  soilRaw, soil, soilFault ? ",異常" : "", waterAdc, waterOk ? "正常" : "缺水", temp, humi, lightLevel.c_str());
 
     String sysStatus = "正常運作中";
-    String infoStr = "Soil:" + String((int)soil) + "% Temp:" + String(temp, 1) + "C";
+    String infoStr = soilFault
+      ? ("Soil:ERR Temp:" + String(temp, 1) + "C")
+      : ("Soil:" + String((int)soil) + "% Temp:" + String(temp, 1) + "C");
 
     if (!waterOk) {
       sysStatus = "儲水箱缺水鎖死";
       digitalWrite(PIN_PUMP_RELAY, LOW);
       drawRoundScreen("( X _ X )", "No Water!", GC9A01A_RED, infoStr);
+    } else if (soilFault) {
+      sysStatus = "土壤感測異常";
+      digitalWrite(PIN_PUMP_RELAY, LOW);
+      drawRoundScreen("( ? _ ? )", "Sensor Err", GC9A01A_ORANGE, infoStr);
     } else if (temp > TEMP_GUARD_C) {
       sysStatus = "高溫避險暫緩";
       drawRoundScreen("( ;' 0 ')", "Too Hot!", GC9A01A_ORANGE, infoStr);
@@ -213,7 +231,8 @@ void loop() {
       drawRoundScreen("( ^ v ^ )", "Happy", GC9A01A_GREEN, infoStr);
     }
 
-    doc["soil_moisture"] = round(soil * 10) / 10.0;
+    if (soilFault) doc["soil_moisture"] = nullptr;
+    else doc["soil_moisture"] = round(soil * 10) / 10.0;
     doc["temperature"] = round(temp * 10) / 10.0;
     doc["air_humidity"] = round(humi * 10) / 10.0;
     doc["light_level"] = lightLevel;
@@ -242,8 +261,22 @@ void loop() {
           bool forcePump = resDoc["force_pump"] | false;
           bool testLed = resDoc["test_led"] | false;
           bool forceWaterOk = resDoc["force_water_ok"] | false;
+          int simSoil = resDoc["sim_soil"] | -1;
           const char* screenMode = resDoc["screen_mode"] | "auto";
+          if (forceWaterOk != lastForceWaterOk || simSoil != lastSimSoil) {
+            lastForceWaterOk = forceWaterOk;
+            lastSimSoil = simSoil;
+            lastFaceDrawn = ""; // 立即觸發圓形螢幕重繪
+          }
           if (forceWaterOk) waterOk = true;
+
+          // 工程模式模擬乾燥：即時觸發自動澆水 (3 秒)
+          if (simSoil >= 0 && simSoil < SOIL_AUTO_THRESHOLD && waterOk && (millis() - lastAutoWaterTime > AUTO_WATER_COOLDOWN_MS)) {
+            Serial.printf("🧪 [模擬自動澆水] 模擬土壤 %d%% < %.0f%% -> 立即啟動 3 秒!\n", simSoil, SOIL_AUTO_THRESHOLD);
+            drawRoundScreen("( > _ < )", "Thirsty!", GC9A01A_BLUE, "Sim Soil:" + String(simSoil) + "%");
+            runPumpAndLed3Seconds();
+            lastAutoWaterTime = millis();
+          }
 
           if (strcmp(screenMode, "happy") == 0) {
             drawRoundScreen("( ^ v ^ )", "Happy", GC9A01A_GREEN, "Dev Test Mode");

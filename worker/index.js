@@ -84,6 +84,9 @@ async function ensureTables(db) {
   try {
     await db.prepare("ALTER TABLE status ADD COLUMN force_water_ok INTEGER DEFAULT 0").run();
   } catch (_) {}
+  try {
+    await db.prepare("ALTER TABLE status ADD COLUMN sim_soil INTEGER DEFAULT -1").run();
+  } catch (_) {}
 }
 
 // 發送 LINE Reply 訊息
@@ -383,6 +386,17 @@ export default {
       return jsonResponse({ status: "ok", force_water_ok: Boolean(val) });
     }
 
+    // 3.9 POST /api/sim-soil (開發模式：模擬土壤濕度 0~100，-1 代表關閉並恢復真實感測)
+    if (path === "/api/sim-soil" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const raw = body.soil;
+      const val = (raw === null || raw === undefined || Number(raw) < 0)
+        ? -1
+        : Math.min(100, Math.max(0, Math.round(Number(raw))));
+      await env.DB.prepare("UPDATE status SET sim_soil = ? WHERE id = 1").bind(val).run();
+      return jsonResponse({ status: "ok", sim_soil: val });
+    }
+
     // 重置資料庫為未連線空狀態
     if (path === "/api/reset" && request.method === "POST") {
       await env.DB.batch([
@@ -390,7 +404,7 @@ export default {
           UPDATE status
           SET soil_moisture = NULL, temperature = NULL, air_humidity = NULL,
               light_level = '等待硬體連線', water_ok = 1, system_status = '等待硬體連線',
-              force_pump = 0, last_water_alert = 0, updated_at = '尚未連線'
+              force_pump = 0, force_water_ok = 0, sim_soil = -1, last_water_alert = 0, updated_at = '尚未連線'
           WHERE id = 1
         `),
         env.DB.prepare("DELETE FROM history"),
@@ -407,14 +421,15 @@ export default {
       const ledDone = body.led_done === true;
       const isBoot = body.boot === true;
 
-      const current = await env.DB.prepare("SELECT force_pump, test_led, last_water_alert, last_ack, screen_mode, force_water_ok FROM status WHERE id = 1").first();
+      const current = await env.DB.prepare("SELECT force_pump, test_led, last_water_alert, last_ack, screen_mode, force_water_ok, sim_soil FROM status WHERE id = 1").first();
       const nextForcePump = pumpDone ? 0 : current.force_pump;
       const nextTestLed = ledDone ? 0 : current.test_led;
       const screenMode = current.screen_mode || "auto";
-      // 每次 ESP32 重啟/重刷 (boot=true) 自動關閉工程模式「強制有水」
+      // 每次 ESP32 重啟/重刷 (boot=true) 自動關閉工程模式「強制有水」與「模擬土壤濕度」
       const overrideWaterOk = isBoot ? false : Boolean(current.force_water_ok);
+      const simSoil = isBoot ? -1 : (current.sim_soil !== null && current.sim_soil !== undefined ? Number(current.sim_soil) : -1);
       if (isBoot) {
-        await env.DB.prepare("UPDATE status SET force_water_ok = 0 WHERE id = 1").run();
+        await env.DB.prepare("UPDATE status SET force_water_ok = 0, sim_soil = -1 WHERE id = 1").run();
       }
       let nextLastAck = current.last_ack || "";
 
@@ -502,6 +517,8 @@ export default {
         force_pump: Boolean(nextForcePump),
         test_led: Boolean(nextTestLed),
         force_water_ok: overrideWaterOk,
+        sim_soil: simSoil,
+        screen_mode: screenMode,
         water_ok: Boolean(waterOk),
       });
     }
