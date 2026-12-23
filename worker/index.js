@@ -331,10 +331,11 @@ export default {
       return jsonResponse(results.reverse());
     }
 
-    // 3. POST /api/pump (網頁或手動觸發 3 秒澆水)
+    // 3. POST /api/pump (網頁或手動觸發 3 秒澆水；開發模式帶 force=true 可強制測試)
     if (path === "/api/pump" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
       const row = await env.DB.prepare("SELECT water_ok FROM status WHERE id = 1").first();
-      if (!row.water_ok) {
+      if (!row.water_ok && !body.force) {
         return jsonResponse({ status: "error", message: "儲水箱缺水，禁止啟動水泵" }, 400);
       }
       await env.DB.prepare("UPDATE status SET force_pump = 1 WHERE id = 1").run();

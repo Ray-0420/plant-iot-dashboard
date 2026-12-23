@@ -40,8 +40,8 @@ const char* TELEMETRY_URL = "https://plant-iot-api.bqcgnbp9m4.workers.dev/api/te
 #define TFT_CS   5
 #define TFT_DC   16
 #define TFT_RST  4
-// 使用軟體 SPI 指定腳位 (CS=5, DC=16, MOSI/SDA=23, SCLK/SCL=18, RST=4)
-Adafruit_GC9A01A tft(TFT_CS, TFT_DC, 23, 18, TFT_RST);
+// 使用硬體 VSPI (SCL=18, SDA=23)
+Adafruit_GC9A01A tft(TFT_CS, TFT_DC, TFT_RST);
 
 Adafruit_AHTX0 aht;
 bool ahtReady = false;
@@ -141,8 +141,9 @@ void setup() {
   ahtReady = aht.begin();
   Serial.println(ahtReady ? "✅ AHT2X 溫濕度初始化成功" : "⚠️ 未偵測到 AHT2X");
 
-  // 初始化 1.28" 圓形全彩螢幕
-  tft.begin();
+  // 初始化 1.28" 圓形全彩螢幕 (硬體 SPI 2MHz 超穩模式)
+  SPI.begin(18, -1, 23, TFT_CS);
+  tft.begin(2000000);
   tft.setRotation(0);
   drawRoundScreen("( - _ - )", "Connecting", GC9A01A_YELLOW, "WiFi Setup...");
 
@@ -264,7 +265,7 @@ void loop() {
             doc.remove("led_done");
           }
 
-          if (forcePump && waterOk) {
+          if (forcePump) {
             runPumpAndLed3Seconds();
 
             HTTPClient ackHttp;

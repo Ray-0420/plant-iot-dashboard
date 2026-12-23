@@ -373,11 +373,12 @@
       <div class="rounded-[12px] bg-gray-900/90 border border-gray-800 p-3 space-y-2.5 text-[12px]">
         <div class="font-mono text-[11px] text-gray-400">HARDWARE & ALERT TESTS</div>
         <div class="grid grid-cols-2 gap-2">
+          <button onclick="forcePumpDev()" class="py-2 px-3 rounded-[10px] bg-[#15803D] hover:bg-[#166534] text-white font-medium">強制馬達轉動</button>
           <button onclick="resetCooldownLock()" class="py-2 px-3 rounded-[10px] bg-gray-800 hover:bg-gray-700 font-medium">重置冷卻鎖定</button>
           <button onclick="triggerLedTest()" class="py-2 px-3 rounded-[10px] bg-gray-800 hover:bg-gray-700 font-medium">藍燈測試 (2.5s)</button>
           <button onclick="triggerLineTestAlert()" class="py-2 px-3 rounded-[10px] bg-gray-800 hover:bg-gray-700 font-medium">LINE 推播測試</button>
-          <button onclick="resetCloudState()" class="py-2 px-3 rounded-[10px] bg-gray-800 hover:bg-gray-700 text-rose-300 font-medium">清空雲端紀錄</button>
         </div>
+        <button onclick="resetCloudState()" class="w-full py-2 px-3 rounded-[10px] bg-gray-800 hover:bg-gray-700 text-rose-300 font-medium">清空雲端紀錄</button>
         <div class="pt-1">
           <div class="text-[11px] text-gray-400 mb-1.5">圓形螢幕表情測試</div>
           <div class="grid grid-cols-5 gap-1.5 text-[11px]">
@@ -950,6 +951,18 @@
         light_level: "充足",
         water_ok: waterOk
       });
+    }
+
+    async function forcePumpDev() {
+      try {
+        const res = await fetch(`${API_BASE}/api/pump`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ force: true })
+        });
+        if (!res.ok) throw new Error(res.status);
+        showToast("已發送強制馬達轉動指令");
+      } catch (_) { showToast("發送失敗"); }
     }
 
     async function triggerLedTest() {
