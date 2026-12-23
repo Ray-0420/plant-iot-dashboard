@@ -50,9 +50,9 @@ bool ahtReady = false;
 const int SOIL_DRY_ADC = 3200;          // 空氣極乾讀值 (對齊計畫書)
 const int SOIL_WET_ADC = 1400;          // 純水極濕讀值 (對齊計畫書)
 const int WATER_LOW_ADC = 400;
-const float SOIL_AUTO_THRESHOLD = 35.0;
+float soilAutoThreshold = 35.0;          // 可由網頁設定動態更新
 const float TEMP_GUARD_C = 32.0;
-const unsigned long PUMP_DURATION_MS = 3000;
+unsigned long pumpDurationMs = 3000;     // 可由網頁設定動態更新 (3s / 5s / 10s)
 const unsigned long SYNC_INTERVAL_MS = 1000; // 每 1 秒回報一次感測器數值
 
 unsigned long lastSyncTime = 0;
@@ -112,11 +112,12 @@ void drawRoundScreen(const String& face, const String& label, uint16_t ringColor
 }
 
 void runPumpAndLed3Seconds() {
-  Serial.println("💡 [確認] 收到澆水指令！GPIO 2 亮燈 ＋ 水泵啟動 3 秒");
-  drawRoundScreen("( ^ o ^ )", "Watering...", GC9A01A_CYAN, "Pump Active 3s");
+  int sec = max(1, (int)(pumpDurationMs / 1000));
+  Serial.printf("💡 [確認] 啟動澆水！GPIO 2 亮燈 ＋ 水泵啟動 %d 秒\n", sec);
+  drawRoundScreen("( ^ o ^ )", "Watering...", GC9A01A_CYAN, "Pump Active " + String(sec) + "s");
   digitalWrite(PIN_STATUS_LED, HIGH);
   digitalWrite(PIN_PUMP_RELAY, HIGH);
-  delay(PUMP_DURATION_MS);
+  delay(pumpDurationMs);
   digitalWrite(PIN_PUMP_RELAY, LOW);
   digitalWrite(PIN_STATUS_LED, LOW);
   lastFaceDrawn = ""; // 強制下次重繪恢復表情
@@ -222,7 +223,7 @@ void loop() {
     } else if (temp > TEMP_GUARD_C) {
       sysStatus = "高溫避險暫緩";
       drawRoundScreen("( ;' 0 ')", "Too Hot!", GC9A01A_ORANGE, infoStr);
-    } else if (soil < SOIL_AUTO_THRESHOLD && (now - lastAutoWaterTime > AUTO_WATER_COOLDOWN_MS)) {
+    } else if (soil < soilAutoThreshold && (now - lastAutoWaterTime > AUTO_WATER_COOLDOWN_MS)) {
       sysStatus = "自動滴灌補水";
       drawRoundScreen("( > _ < )", "Thirsty!", GC9A01A_BLUE, infoStr);
       runPumpAndLed3Seconds();
@@ -262,6 +263,14 @@ void loop() {
           bool testLed = resDoc["test_led"] | false;
           bool forceWaterOk = resDoc["force_water_ok"] | false;
           int simSoil = resDoc["sim_soil"] | -1;
+          int srvDuration = resDoc["pump_duration"] | 0;
+          int srvThreshold = resDoc["auto_threshold"] | 0;
+          if (srvDuration >= 1 && srvDuration <= 30) {
+            pumpDurationMs = (unsigned long)srvDuration * 1000UL;
+          }
+          if (srvThreshold >= 10 && srvThreshold <= 80) {
+            soilAutoThreshold = (float)srvThreshold;
+          }
           const char* screenMode = resDoc["screen_mode"] | "auto";
           if (forceWaterOk != lastForceWaterOk || simSoil != lastSimSoil) {
             lastForceWaterOk = forceWaterOk;
@@ -270,9 +279,9 @@ void loop() {
           }
           if (forceWaterOk) waterOk = true;
 
-          // 工程模式模擬乾燥：即時觸發自動澆水 (3 秒)
-          if (simSoil >= 0 && simSoil < SOIL_AUTO_THRESHOLD && waterOk && (millis() - lastAutoWaterTime > AUTO_WATER_COOLDOWN_MS)) {
-            Serial.printf("🧪 [模擬自動澆水] 模擬土壤 %d%% < %.0f%% -> 立即啟動 3 秒!\n", simSoil, SOIL_AUTO_THRESHOLD);
+          // 工程模式模擬乾燥：即時觸發自動澆水 (依網頁設定之秒數)
+          if (simSoil >= 0 && simSoil < soilAutoThreshold && waterOk && (millis() - lastAutoWaterTime > AUTO_WATER_COOLDOWN_MS)) {
+            Serial.printf("🧪 [模擬自動澆水] 模擬土壤 %d%% < %.0f%% -> 立即啟動 %lu 秒!\n", simSoil, soilAutoThreshold, pumpDurationMs / 1000UL);
             drawRoundScreen("( > _ < )", "Thirsty!", GC9A01A_BLUE, "Sim Soil:" + String(simSoil) + "%");
             runPumpAndLed3Seconds();
             lastAutoWaterTime = millis();

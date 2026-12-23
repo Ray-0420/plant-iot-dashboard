@@ -87,6 +87,12 @@ async function ensureTables(db) {
   try {
     await db.prepare("ALTER TABLE status ADD COLUMN sim_soil INTEGER DEFAULT -1").run();
   } catch (_) {}
+  try {
+    await db.prepare("ALTER TABLE status ADD COLUMN pump_duration INTEGER DEFAULT 3").run();
+  } catch (_) {}
+  try {
+    await db.prepare("ALTER TABLE status ADD COLUMN auto_threshold INTEGER DEFAULT 35").run();
+  } catch (_) {}
 }
 
 // 發送 LINE Reply 訊息
@@ -327,6 +333,8 @@ export default {
         force_pump: Boolean(row.force_pump),
         test_led: Boolean(row.test_led),
         force_water_ok: Boolean(row.force_water_ok),
+        pump_duration: Number(row.pump_duration) || 3,
+        auto_threshold: Number(row.auto_threshold) || 35,
       });
     }
 
@@ -397,6 +405,22 @@ export default {
       return jsonResponse({ status: "ok", sim_soil: val });
     }
 
+    // 3.95 POST /api/settings (網頁設定：單次澆水秒數與自動澆水門檻同步至 ESP32)
+    if (path === "/api/settings" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const current = await env.DB.prepare("SELECT pump_duration, auto_threshold FROM status WHERE id = 1").first();
+      const nextDuration = body.pump_duration !== undefined
+        ? Math.min(30, Math.max(1, Math.round(Number(body.pump_duration) || 3)))
+        : (Number(current.pump_duration) || 3);
+      const nextThreshold = body.auto_threshold !== undefined
+        ? Math.min(80, Math.max(10, Math.round(Number(body.auto_threshold) || 35)))
+        : (Number(current.auto_threshold) || 35);
+      await env.DB.prepare("UPDATE status SET pump_duration = ?, auto_threshold = ? WHERE id = 1")
+        .bind(nextDuration, nextThreshold)
+        .run();
+      return jsonResponse({ status: "ok", pump_duration: nextDuration, auto_threshold: nextThreshold });
+    }
+
     // 重置資料庫為未連線空狀態
     if (path === "/api/reset" && request.method === "POST") {
       await env.DB.batch([
@@ -421,10 +445,12 @@ export default {
       const ledDone = body.led_done === true;
       const isBoot = body.boot === true;
 
-      const current = await env.DB.prepare("SELECT force_pump, test_led, last_water_alert, last_ack, screen_mode, force_water_ok, sim_soil FROM status WHERE id = 1").first();
+      const current = await env.DB.prepare("SELECT force_pump, test_led, last_water_alert, last_ack, screen_mode, force_water_ok, sim_soil, pump_duration, auto_threshold FROM status WHERE id = 1").first();
       const nextForcePump = pumpDone ? 0 : current.force_pump;
       const nextTestLed = ledDone ? 0 : current.test_led;
       const screenMode = current.screen_mode || "auto";
+      const pumpDuration = Number(current.pump_duration) || 3;
+      const autoThreshold = Number(current.auto_threshold) || 35;
       // 每次 ESP32 重啟/重刷 (boot=true) 自動關閉工程模式「強制有水」與「模擬土壤濕度」
       const overrideWaterOk = isBoot ? false : Boolean(current.force_water_ok);
       const simSoil = isBoot ? -1 : (current.sim_soil !== null && current.sim_soil !== undefined ? Number(current.sim_soil) : -1);
@@ -518,6 +544,8 @@ export default {
         test_led: Boolean(nextTestLed),
         force_water_ok: overrideWaterOk,
         sim_soil: simSoil,
+        pump_duration: pumpDuration,
+        auto_threshold: autoThreshold,
         screen_mode: screenMode,
         water_ok: Boolean(waterOk),
       });

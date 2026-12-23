@@ -574,6 +574,14 @@
       if (fwToggle && currentStatus.force_water_ok !== undefined) {
         fwToggle.checked = Boolean(currentStatus.force_water_ok);
       }
+      if (currentStatus.pump_duration && currentStatus.pump_duration !== userSettings.pumpDuration) {
+        setPumpDuration(Number(currentStatus.pump_duration), false);
+      }
+      if (currentStatus.auto_threshold && currentStatus.auto_threshold !== userSettings.autoThreshold) {
+        userSettings.autoThreshold = Number(currentStatus.auto_threshold);
+        document.getElementById("autoThresholdRange").value = userSettings.autoThreshold;
+        document.getElementById("thresholdValLabel").textContent = userSettings.autoThreshold;
+      }
     }
 
     function updateHeroCard(s) {
@@ -829,18 +837,35 @@
       renderNotifyToggle();
     }
 
+    let thresholdSaveTimer = null;
     function onThresholdChange(val) {
       userSettings.autoThreshold = Number(val);
       localStorage.setItem('AUTO_THRESHOLD', val);
       document.getElementById("thresholdValLabel").textContent = val;
       updateHeroCard(currentStatus);
+      clearTimeout(thresholdSaveTimer);
+      thresholdSaveTimer = setTimeout(() => {
+        fetch(`${API_BASE}/api/settings`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ auto_threshold: Number(val) })
+        }).then(() => showToast(`已同步自動門檻：${val}%`)).catch(() => {});
+      }, 300);
     }
 
     function setPumpDuration(sec, save = true) {
       userSettings.pumpDuration = sec;
-      if (save) localStorage.setItem('PUMP_DURATION', sec);
+      if (save) {
+        localStorage.setItem('PUMP_DURATION', sec);
+        fetch(`${API_BASE}/api/settings`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pump_duration: Number(sec) })
+        }).then(() => showToast(`已同步單次澆水：${sec} 秒`)).catch(() => showToast("設定同步失敗"));
+      }
       [3, 5, 10].forEach(d => {
-        document.getElementById(`durBtn${d}`).className = d === sec
+        const el = document.getElementById(`durBtn${d}`);
+        if (el) el.className = d === sec
           ? "px-3 py-1 rounded-[8px] bg-[#15803D] text-white font-semibold"
           : "px-3 py-1 rounded-[8px] text-[#6B7280] font-semibold";
       });
