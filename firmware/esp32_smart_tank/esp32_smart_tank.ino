@@ -53,7 +53,7 @@ const int WATER_LOW_ADC = 400;
 const float SOIL_AUTO_THRESHOLD = 35.0;
 const float TEMP_GUARD_C = 32.0;
 const unsigned long PUMP_DURATION_MS = 3000;
-const unsigned long SYNC_INTERVAL_MS = 3000;
+const unsigned long SYNC_INTERVAL_MS = 1000; // 每 1 秒回報一次感測器數值
 
 unsigned long lastSyncTime = 0;
 unsigned long lastAutoWaterTime = 0;
