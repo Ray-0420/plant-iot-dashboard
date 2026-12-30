@@ -156,7 +156,7 @@ void setup() {
   // 初始化 1.28" 圓形全彩螢幕 (硬體 SPI 2MHz 超穩模式)
   SPI.begin(18, -1, 23, TFT_CS);
   tft.begin(2000000);
-  tft.setRotation(0);
+  tft.setRotation(1); // 旋轉 90 度
   drawRoundScreen("( - _ - )", "Connecting", GC9A01A_YELLOW, "WiFi Setup...");
 
   WiFiManager wm;
