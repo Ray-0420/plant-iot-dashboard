@@ -196,7 +196,7 @@
         </div>
       </div>
 
-      <!-- 4. 環境光照 -->
+      <!-- 4. 環境光照 (百分比顯示) -->
       <div class="ds-card p-4 flex flex-col justify-between min-h-[104px]">
         <div class="flex items-center justify-between">
           <span class="card-title">環境光照</span>
@@ -204,8 +204,47 @@
         </div>
         <div class="mt-3 flex items-baseline gap-1">
           <span id="lightLevelVal" class="tabular-val">--</span>
-          <span class="unit-label">ADC</span>
+          <span class="unit-label">%</span>
         </div>
+      </div>
+    </section>
+
+    <!-- ==================== 區塊 4.5：智慧分析卡 (預測 / 評分 / 日照 / 閉環驗證) ==================== -->
+    <section class="ds-card p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="activity" class="w-4 h-4 text-[#6B7280]" stroke-width="1.75"></i>
+          <h2 class="card-title">智慧分析</h2>
+        </div>
+        <span id="healthScoreBadge" class="text-[12px] font-semibold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] tabular-nums">
+          健康 -- 分
+        </span>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5">
+        <div class="rounded-[12px] bg-[#F7F8FA] border border-[#EAECEF] px-3 py-2.5">
+          <div class="text-[11px] text-[#6B7280]">乾燥預測</div>
+          <div id="insightDryText" class="text-[13px] font-semibold text-[#111827] mt-0.5 tabular-nums">資料累積中</div>
+        </div>
+        <div class="rounded-[12px] bg-[#F7F8FA] border border-[#EAECEF] px-3 py-2.5">
+          <div class="text-[11px] text-[#6B7280]">水箱續航</div>
+          <div id="insightTankDays" class="text-[13px] font-semibold text-[#111827] mt-0.5 tabular-nums">--</div>
+        </div>
+        <div class="rounded-[12px] bg-[#F7F8FA] border border-[#EAECEF] px-3 py-2.5">
+          <div class="text-[11px] text-[#6B7280]">今日日照</div>
+          <div id="insightLightHours" class="text-[13px] font-semibold text-[#111827] mt-0.5 tabular-nums">0.0 小時</div>
+        </div>
+        <div class="rounded-[12px] bg-[#F7F8FA] border border-[#EAECEF] px-3 py-2.5">
+          <div class="text-[11px] text-[#6B7280]">澆水閉環驗證</div>
+          <div id="insightCheckText" class="text-[13px] font-semibold text-[#111827] mt-0.5 truncate">尚未執行</div>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between gap-2 rounded-[12px] bg-[#F7F8FA] border border-[#EAECEF] px-3 py-2.5">
+        <span id="insightAdvisory" class="text-[12px] text-[#374151] leading-snug">環境條件穩定，維持目前養護即可</span>
+        <button onclick="sendDailyReportLine()" class="shrink-0 px-2.5 py-1 rounded-[8px] bg-white border border-[#EAECEF] text-[11px] font-semibold text-[#15803D] hover:bg-[#DCFCE7] transition-colors">
+          發送日報
+        </button>
       </div>
     </section>
 
@@ -779,10 +818,12 @@
       document.getElementById("humidityVal").textContent =
         online && s.air_humidity !== null && s.air_humidity !== undefined ? Number(s.air_humidity).toFixed(0) : "--";
 
-      const light = online && s.light_level && s.light_level !== "等待硬體連線" && s.light_level !== "純主控測試"
-        ? s.light_level
-        : "--";
-      document.getElementById("lightLevelVal").textContent = light;
+      const lightPct = (s.light_percent !== null && s.light_percent !== undefined)
+        ? Number(s.light_percent)
+        : (s.light_level && !isNaN(Number(s.light_level))
+          ? Math.round(Math.min(100, Math.max(0, (Number(s.light_level) / 4095) * 100)))
+          : null);
+      document.getElementById("lightLevelVal").textContent = online && lightPct !== null ? lightPct : "--";
     }
 
     // ==================== 澆水控制與冷卻保護 ====================
@@ -902,7 +943,64 @@
       }
     }
 
-    // ==================== 歷史圖表 ====================
+    // ==================== 歷史圖表與智慧分析 ====================
+    async function fetchInsights() {
+      try {
+        const res = await fetch(`${API_BASE}/api/insights`);
+        if (!res.ok) throw new Error(res.status);
+        const ins = await res.json();
+
+        const badge = document.getElementById("healthScoreBadge");
+        if (badge) {
+          if (ins.health_score !== null && ins.health_score !== undefined) {
+            badge.textContent = `健康 ${ins.health_score} 分 · ${ins.health_grade}`;
+            badge.className = ins.health_score >= 70
+              ? "text-[12px] font-semibold px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] tabular-nums"
+              : "text-[12px] font-semibold px-2.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#D97706] tabular-nums";
+          } else {
+            badge.textContent = "健康 -- 分";
+            badge.className = "text-[12px] font-semibold px-2.5 py-0.5 rounded-full bg-[#EAECEF] text-[#6B7280] tabular-nums";
+          }
+        }
+        document.getElementById("insightDryText").textContent = ins.dry_prediction_text || "資料累積中";
+        document.getElementById("insightTankDays").textContent = ins.tank_days_text || "--";
+        document.getElementById("insightLightHours").textContent =
+          `${Number(ins.effective_light_hours || 0).toFixed(1)} 小時 · ${ins.light_suitability || "累積中"}`;
+
+        const checkEl = document.getElementById("insightCheckText");
+        if (checkEl) {
+          const map = {
+            none: ["尚未執行", "text-[#6B7280]"],
+            pending: ["驗證中 (2分)", "text-[#D97706]"],
+            verified: ["濕度已上升", "text-[#15803D]"],
+            anomaly: ["異常未上升", "text-[#DC2626]"],
+          };
+          const [txt, cls] = map[ins.watering_check_status] || map.none;
+          checkEl.textContent = txt;
+          checkEl.className = `text-[13px] font-semibold mt-0.5 truncate ${cls}`;
+        }
+
+        const advEl = document.getElementById("insightAdvisory");
+        if (advEl) {
+          advEl.textContent = ins.advisory || "環境條件穩定，維持目前養護即可";
+          advEl.className = ins.advisory_level === "warn"
+            ? "text-[12px] text-[#B45309] font-medium leading-snug"
+            : "text-[12px] text-[#374151] leading-snug";
+        }
+      } catch (_) {}
+    }
+
+    async function sendDailyReportLine() {
+      try {
+        const res = await fetch(`${API_BASE}/api/line/daily-report`, { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || res.status);
+        showToast("已推播植物健康日報至 LINE");
+      } catch (err) {
+        showToast(err.message || "推播失敗");
+      }
+    }
+
     async function fetchHistory() {
       try {
         const res = await fetch(`${API_BASE}/api/history`);
@@ -1259,9 +1357,11 @@
       ]).finally(() => {
         fetchStatus();
         fetchHistory();
+        fetchInsights();
       });
 
       setInterval(fetchStatus, 1000);
+      setInterval(fetchInsights, 10000);
       setInterval(fetchHistory, 30000);
     });
   </script>

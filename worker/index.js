@@ -30,6 +30,205 @@ function getTaiwanTimeStr() {
   });
 }
 
+function getTaiwanDateStr() {
+  return new Date().toLocaleDateString("zh-TW", {
+    timeZone: "Asia/Taipei",
+  });
+}
+
+// 光照 ADC (0~4095) 轉百分比 (0~100%)
+function lightToPercent(lightRaw) {
+  if (lightRaw === null || lightRaw === undefined) return null;
+  const s = String(lightRaw).trim();
+  if (!s || s === "等待硬體連線" || s === "純主控測試") return null;
+  const n = Number(s);
+  if (Number.isNaN(n)) return null;
+  return Math.round(Math.min(100, Math.max(0, (n / 4095) * 100)));
+}
+
+function lightLabelFromPercent(pct) {
+  if (pct === null || pct === undefined) return "--";
+  if (pct >= 75) return "強烈";
+  if (pct >= 45) return "充足";
+  if (pct >= 20) return "適中";
+  return "微弱";
+}
+
+// 計算五大數據洞察 (健康評分、乾燥預測、水箱續航、日照累積、多感測器聯動、閉環驗證)
+function computeInsights(row, historyRows = []) {
+  const capMl = Math.max(1, Number(row.tank_capacity_ml) || 500);
+  const remMl = Math.max(0, Math.min(capMl, Number(row.tank_remaining_ml ?? capMl)));
+  const lowMl = Math.max(0, Number(row.water_low_threshold_ml) || 50);
+  const usableMl = Math.max(0, remMl - lowMl);
+  const flowMlPerSec = Math.max(0.1, Number(row.pump_flow_ml_per_sec) || 10);
+  const pumpDuration = Math.max(1, Number(row.pump_duration) || 3);
+  const usedPerWaterMl = Math.round(pumpDuration * flowMlPerSec);
+  const autoThreshold = Number(row.auto_threshold) || 35;
+
+  const soil = row.soil_moisture !== null && row.soil_moisture !== undefined ? Number(row.soil_moisture) : null;
+  const temp = row.temperature !== null && row.temperature !== undefined ? Number(row.temperature) : null;
+  const humi = row.air_humidity !== null && row.air_humidity !== undefined ? Number(row.air_humidity) : null;
+  const lightPct = lightToPercent(row.light_level);
+
+  // 1. 植物健康評分 (0~100)
+  let healthScore = null;
+  let healthGrade = "尚無數據";
+  if (soil !== null || temp !== null || humi !== null || lightPct !== null) {
+    let score = 0;
+    let weight = 0;
+    if (soil !== null) {
+      weight += 40;
+      if (soil >= autoThreshold + 5 && soil <= 75) score += 40;
+      else if (soil >= autoThreshold && soil <= 85) score += 30;
+      else if (soil >= 15 && soil <= 90) score += 18;
+      else score += 6;
+    }
+    if (temp !== null) {
+      weight += 25;
+      if (temp >= 18 && temp <= 28) score += 25;
+      else if (temp >= 14 && temp <= 32) score += 18;
+      else score += 8;
+    }
+    if (humi !== null) {
+      weight += 15;
+      if (humi >= 45 && humi <= 75) score += 15;
+      else if (humi >= 30 && humi <= 85) score += 10;
+      else score += 5;
+    }
+    if (lightPct !== null) {
+      weight += 20;
+      if (lightPct >= 25 && lightPct <= 85) score += 20;
+      else if (lightPct >= 10) score += 13;
+      else score += 7;
+    }
+    healthScore = weight > 0 ? Math.round((score / weight) * 100) : null;
+    if (healthScore >= 85) healthGrade = "優良";
+    else if (healthScore >= 70) healthGrade = "良好";
+    else if (healthScore >= 50) healthGrade = "需留意";
+    else healthGrade = "偏弱";
+  }
+
+  // 2. 乾燥時間預測與水箱續航
+  let hoursUntilDry = null;
+  let dryPredictionText = "資料累積中";
+  let tankDaysLeft = null;
+  let tankDaysText = `約 ${Math.floor(usableMl / Math.max(1, usedPerWaterMl))} 次`;
+
+  const validPoints = historyRows
+    .map((h) => ({
+      soil: h.soil_moisture !== null && h.soil_moisture !== undefined ? Number(h.soil_moisture) : null,
+      ts: h.ts ? Number(h.ts) : null,
+    }))
+    .filter((p) => p.soil !== null && p.ts !== null && p.ts > 0);
+
+  if (validPoints.length >= 2) {
+    const first = validPoints[0];
+    const last = validPoints[validPoints.length - 1];
+    const elapsedHours = (last.ts - first.ts) / 3600;
+    if (elapsedHours >= 0.05) {
+      const slopePerHour = (last.soil - first.soil) / elapsedHours; // %/hour
+      if (slopePerHour < -0.15 && soil !== null) {
+        if (soil <= autoThreshold) {
+          hoursUntilDry = 0;
+          dryPredictionText = "已達補水門檻";
+        } else {
+          hoursUntilDry = Math.round(((soil - autoThreshold) / Math.abs(slopePerHour)) * 10) / 10;
+          dryPredictionText = hoursUntilDry < 1
+            ? `約 ${Math.max(1, Math.round(hoursUntilDry * 60))} 分後`
+            : `約 ${hoursUntilDry.toFixed(1)} 小時後`;
+        }
+        // 假設每次澆水回補約 20% 土壤濕度
+        const dailyDropPct = Math.abs(slopePerHour) * 24;
+        const dailyWaterings = Math.max(0.2, dailyDropPct / 20);
+        const dailyMl = dailyWaterings * usedPerWaterMl;
+        tankDaysLeft = Math.round((usableMl / Math.max(1, dailyMl)) * 10) / 10;
+        tankDaysText = `約 ${tankDaysLeft.toFixed(1)} 天`;
+      } else {
+        dryPredictionText = "濕度穩定";
+      }
+    }
+  }
+
+  // 3. 累積今日日照時數
+  const todayStr = getTaiwanDateStr();
+  let effectiveLightHours = 0;
+  const todayLightPoints = historyRows
+    .filter((h) => h.created_at && String(h.created_at).startsWith(todayStr) && h.ts)
+    .map((h) => ({ pct: lightToPercent(h.light_level), ts: Number(h.ts) }))
+    .filter((p) => p.pct !== null && p.ts > 0);
+
+  if (todayLightPoints.length >= 2) {
+    for (let i = 1; i < todayLightPoints.length; i++) {
+      const dtHours = Math.min(0.5, Math.max(0, (todayLightPoints[i].ts - todayLightPoints[i - 1].ts) / 3600));
+      if (todayLightPoints[i].pct >= 30) {
+        effectiveLightHours += dtHours;
+      }
+    }
+  }
+  effectiveLightHours = Math.round(effectiveLightHours * 10) / 10;
+  let lightSuitability = "累積中";
+  if (effectiveLightHours >= 4) lightSuitability = "喜陽植物";
+  else if (effectiveLightHours >= 1.5) lightSuitability = "半日照";
+  else if (todayLightPoints.length >= 2) lightSuitability = "耐陰植物";
+
+  // 4. 多感測器聯動決策建議
+  let advisory = "環境條件穩定，維持目前養護即可";
+  let advisoryLevel = "normal"; // normal | warn
+  if (row.sleep_mode) {
+    advisory = "裝置目前處於休眠待機模式";
+  } else if (!row.water_ok && !row.force_water_ok) {
+    advisory = "估算水量不足，請儘快補水以恢復自動灌溉";
+    advisoryLevel = "warn";
+  } else if (temp !== null && temp > 32 && lightPct !== null && lightPct >= 60) {
+    advisory = "高溫強光，建議移至陰涼處並延緩至傍晚給水";
+    advisoryLevel = "warn";
+  } else if (lightPct !== null && lightPct < 20 && soil !== null && soil > 65) {
+    advisory = "光照偏弱且土壤偏濕，請注意通風排水避免爛根";
+    advisoryLevel = "warn";
+  } else if (temp !== null && temp > 30 && humi !== null && humi < 45) {
+    advisory = "環境乾燥炎熱，水分蒸散快，請留意土壤變化";
+    advisoryLevel = "warn";
+  } else if (soil !== null && soil < autoThreshold && lightPct !== null && lightPct >= 70) {
+    advisory = "土壤偏乾但光照強烈，建議傍晚降溫後補水";
+    advisoryLevel = "warn";
+  } else if (soil !== null && soil < autoThreshold) {
+    advisory = "土壤偏乾，建議立即補水或等待自動滴灌";
+    advisoryLevel = "warn";
+  }
+
+  // 5. 澆水效果閉環驗證
+  const checkStatus = row.watering_check_status || "none";
+  let checkText = "尚未執行澆水驗證";
+  if (checkStatus === "pending") checkText = "澆水驗證中（2 分鐘後比對）";
+  else if (checkStatus === "verified") checkText = "正常（澆水後濕度已上升）";
+  else if (checkStatus === "anomaly") checkText = "異常（澆水後濕度未上升）";
+
+  const summaryParts = [];
+  if (healthScore !== null) summaryParts.push(`健康 ${healthScore} 分（${healthGrade}）`);
+  if (lightPct !== null) summaryParts.push(`光照 ${lightPct}%（${lightLabelFromPercent(lightPct)}）`);
+  summaryParts.push(`乾燥預測：${dryPredictionText}`);
+  summaryParts.push(`水箱剩餘 ${Math.round(remMl)} ml（${tankDaysText}）`);
+
+  return {
+    health_score: healthScore,
+    health_grade: healthGrade,
+    light_percent: lightPct,
+    light_label: lightLabelFromPercent(lightPct),
+    hours_until_dry: hoursUntilDry,
+    dry_prediction_text: dryPredictionText,
+    tank_days_left: tankDaysLeft,
+    tank_days_text: tankDaysText,
+    effective_light_hours: effectiveLightHours,
+    light_suitability: lightSuitability,
+    advisory,
+    advisory_level: advisoryLevel,
+    watering_check_status: checkStatus,
+    watering_check_text: checkText,
+    watering_before_soil: row.last_watering_soil !== null && row.last_watering_soil !== undefined ? Number(row.last_watering_soil) : null,
+    daily_summary: `🌿【植物每日健康報告】\n• ${summaryParts.join("\n• ")}\n• 建議：${advisory}`,
+  };
+}
+
 // 確保資料表存在 (首次請求自動初始化)
 async function ensureTables(db) {
   await db.batch([
@@ -108,6 +307,24 @@ async function ensureTables(db) {
   try {
     await db.prepare("ALTER TABLE status ADD COLUMN sleep_mode INTEGER DEFAULT 0").run();
   } catch (_) {}
+  try {
+    await db.prepare("ALTER TABLE status ADD COLUMN last_watering_at INTEGER DEFAULT 0").run();
+  } catch (_) {}
+  try {
+    await db.prepare("ALTER TABLE status ADD COLUMN last_watering_soil REAL DEFAULT NULL").run();
+  } catch (_) {}
+  try {
+    await db.prepare("ALTER TABLE status ADD COLUMN watering_check_status TEXT DEFAULT 'none'").run();
+  } catch (_) {}
+  try {
+    await db.prepare("ALTER TABLE status ADD COLUMN last_history_ts INTEGER DEFAULT 0").run();
+  } catch (_) {}
+  try {
+    await db.prepare("ALTER TABLE history ADD COLUMN light_level TEXT DEFAULT NULL").run();
+  } catch (_) {}
+  try {
+    await db.prepare("ALTER TABLE history ADD COLUMN ts INTEGER DEFAULT 0").run();
+  } catch (_) {}
 }
 
 // 發送 LINE Reply 訊息
@@ -146,9 +363,12 @@ function buildStatusFlex(s, isOnline = false) {
   const soilText = hasSoil ? `${Math.round(Number(s.soil_moisture))} %` : "-- %";
   const tempText = hasTemp ? `${s.temperature} °C` : "-- °C";
   const humiText = hasHumi ? `${s.air_humidity} %` : "-- %";
-  const lightText = isOnline && s.light_level && s.light_level !== "等待硬體連線" && s.light_level !== "純主控測試"
-    ? s.light_level
-    : "--";
+  const lightPct = isOnline ? lightToPercent(s.light_level) : null;
+  const lightText = lightPct !== null
+    ? `${lightPct} % (${lightLabelFromPercent(lightPct)})`
+    : (isOnline && s.light_level && s.light_level !== "等待硬體連線" && s.light_level !== "純主控測試"
+      ? s.light_level
+      : "--");
 
   const timeMatch = (s.updated_at || "").match(/(\d{1,2}:\d{2})/);
   const shortTime = timeMatch ? timeMatch[1] : "--:--";
@@ -354,6 +574,8 @@ export default {
         online: isOnline,
         system_status: actualStatus,
         water_ok: effectiveWaterOk,
+        light_percent: lightToPercent(row.light_level),
+        light_label: lightLabelFromPercent(lightToPercent(row.light_level)),
         tank_capacity_ml: capMl,
         tank_remaining_ml: Math.round(remMl),
         tank_percent: tankPercent,
@@ -371,9 +593,36 @@ export default {
     // 2. GET /api/history
     if (path === "/api/history" && request.method === "GET") {
       const { results } = await env.DB.prepare(
-        "SELECT soil_moisture, temperature, air_humidity, created_at FROM history ORDER BY id DESC LIMIT 30"
+        "SELECT soil_moisture, temperature, air_humidity, light_level, created_at, ts FROM history ORDER BY id DESC LIMIT 30"
       ).all();
       return jsonResponse(results.reverse());
+    }
+
+    // 2.5 GET /api/insights (健康評分、乾燥預測、水箱續航、日照累積、聯動建議、閉環驗證)
+    if (path === "/api/insights" && request.method === "GET") {
+      const row = await env.DB.prepare("SELECT * FROM status WHERE id = 1").first();
+      const { results } = await env.DB.prepare(
+        "SELECT soil_moisture, temperature, air_humidity, light_level, created_at, ts FROM history ORDER BY id DESC LIMIT 200"
+      ).all();
+      return jsonResponse(computeInsights(row, results.reverse()));
+    }
+
+    // 2.6 POST /api/line/daily-report (手動或排程推播每日健康報告到 LINE)
+    if (path === "/api/line/daily-report" && request.method === "POST") {
+      const targetUserRow = await env.DB.prepare("SELECT value FROM settings WHERE key = 'line_user_id'").first();
+      const targetUser = env.LINE_USER_ID || targetUserRow?.value;
+      if (!env.LINE_CHANNEL_ACCESS_TOKEN || !targetUser) {
+        return jsonResponse({ status: "error", message: "尚未綁定 LINE User ID（請先在 LINE 傳一次訊息給機器人）" }, 400);
+      }
+      const row = await env.DB.prepare("SELECT * FROM status WHERE id = 1").first();
+      const { results } = await env.DB.prepare(
+        "SELECT soil_moisture, temperature, air_humidity, light_level, created_at, ts FROM history ORDER BY id DESC LIMIT 200"
+      ).all();
+      const insights = computeInsights(row, results.reverse());
+      await pushLine(env.LINE_CHANNEL_ACCESS_TOKEN, targetUser, [
+        { type: "text", text: `${insights.daily_summary}\n📊 儀表板：${LIFF_URL}` },
+      ]);
+      return jsonResponse({ status: "ok", message: "已推播今日植物健康日報至 LINE", insights });
     }
 
     // 3. POST /api/pump (網頁或手動觸發 3 秒澆水；開發模式帶 force=true 可強制測試)
@@ -534,7 +783,7 @@ export default {
       const ledDone = body.led_done === true;
       const isBoot = body.boot === true;
 
-      const current = await env.DB.prepare("SELECT force_pump, test_led, last_water_alert, last_ack, screen_mode, force_water_ok, sim_soil, pump_duration, auto_threshold, tank_capacity_ml, tank_remaining_ml, pump_flow_ml_per_sec, water_low_threshold_ml, sleep_mode FROM status WHERE id = 1").first();
+      const current = await env.DB.prepare("SELECT force_pump, test_led, last_water_alert, last_ack, screen_mode, force_water_ok, sim_soil, pump_duration, auto_threshold, tank_capacity_ml, tank_remaining_ml, pump_flow_ml_per_sec, water_low_threshold_ml, sleep_mode, last_watering_at, last_watering_soil, watering_check_status, last_history_ts FROM status WHERE id = 1").first();
       const nextForcePump = (pumpDone || current.sleep_mode) ? 0 : current.force_pump;
       const sleepMode = Boolean(current.sleep_mode);
       const nextTestLed = ledDone ? 0 : current.test_led;
@@ -635,17 +884,58 @@ export default {
         }
       }
 
+      // 澆水效果閉環驗證狀態追蹤
+      let nextWateringAt = Number(current.last_watering_at) || 0;
+      let nextWateringSoil = current.last_watering_soil !== null && current.last_watering_soil !== undefined ? Number(current.last_watering_soil) : null;
+      let nextWateringCheck = current.watering_check_status || "none";
+      if (pumpDone) {
+        nextWateringAt = nowSec;
+        nextWateringSoil = soil;
+        nextWateringCheck = "pending";
+      } else if (nextWateringCheck === "pending" && nextWateringAt > 0 && nowSec - nextWateringAt >= 120) {
+        if (soil !== null && nextWateringSoil !== null) {
+          if (soil >= nextWateringSoil + 2) {
+            nextWateringCheck = "verified";
+          } else {
+            nextWateringCheck = "anomaly";
+            const targetUserRow = await env.DB.prepare("SELECT value FROM settings WHERE key = 'line_user_id'").first();
+            const targetUser = env.LINE_USER_ID || targetUserRow?.value;
+            if (env.LINE_CHANNEL_ACCESS_TOKEN && targetUser) {
+              await pushLine(env.LINE_CHANNEL_ACCESS_TOKEN, targetUser, [
+                {
+                  type: "text",
+                  text: `⚠️【澆水效果異常警報】\n2 分鐘前已啟動澆水，但土壤濕度未明顯上升（${nextWateringSoil}% → ${soil}%）。\n請檢查水管是否脫落、水泵堵住或感測器鬆脫！`,
+                },
+              ]);
+            }
+          }
+        }
+      }
+
+      // 每 30 秒才寫入一筆 history，避免 1 秒輪詢塞爆資料表並提升預測斜率準確度
+      let nextHistoryTs = Number(current.last_history_ts) || 0;
+      const shouldInsertHistory = soil !== null && temp !== null && humi !== null && (nowSec - nextHistoryTs >= 30);
+      if (shouldInsertHistory) {
+        nextHistoryTs = nowSec;
+      }
+
       await env.DB.prepare(`
         UPDATE status
         SET soil_moisture = ?, temperature = ?, air_humidity = ?, light_level = ?,
-            water_ok = ?, tank_remaining_ml = ?, system_status = ?, force_pump = ?, test_led = ?, last_ack = ?, last_water_alert = ?, last_heartbeat = ?, updated_at = ?
+            water_ok = ?, tank_remaining_ml = ?, system_status = ?, force_pump = ?, test_led = ?,
+            last_ack = ?, last_water_alert = ?, last_heartbeat = ?, updated_at = ?,
+            last_watering_at = ?, last_watering_soil = ?, watering_check_status = ?, last_history_ts = ?
         WHERE id = 1
-      `).bind(soil, temp, humi, light, waterOk, nextTankRemMl, sysStatus, nextForcePump, nextTestLed, nextLastAck, nextAlertTs, nowSec, nowStr).run();
+      `).bind(
+        soil, temp, humi, light, waterOk, nextTankRemMl, sysStatus, nextForcePump, nextTestLed,
+        nextLastAck, nextAlertTs, nowSec, nowStr,
+        nextWateringAt, nextWateringSoil, nextWateringCheck, nextHistoryTs
+      ).run();
 
-      if (soil !== null && temp !== null && humi !== null) {
+      if (shouldInsertHistory) {
         await env.DB.prepare(
-          "INSERT INTO history (soil_moisture, temperature, air_humidity, created_at) VALUES (?, ?, ?, ?)"
-        ).bind(soil, temp, humi, nowStr).run();
+          "INSERT INTO history (soil_moisture, temperature, air_humidity, light_level, created_at, ts) VALUES (?, ?, ?, ?, ?, ?)"
+        ).bind(soil, temp, humi, light, nowStr, nowSec).run();
       }
 
       return jsonResponse({
@@ -716,6 +1006,14 @@ export default {
             await env.DB.prepare("UPDATE status SET sleep_mode = 0, system_status = '正常運作中' WHERE id = 1").run();
             await replyLine(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, [
               { type: "text", text: "☀️ 已喚醒裝置！螢幕與自動灌溉功能即將恢復。" },
+            ]);
+          } else if (["日報", "報告", "健康", "分析", "預測"].includes(text)) {
+            const { results } = await env.DB.prepare(
+              "SELECT soil_moisture, temperature, air_humidity, light_level, created_at, ts FROM history ORDER BY id DESC LIMIT 200"
+            ).all();
+            const insights = computeInsights(row, results.reverse());
+            await replyLine(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, [
+              { type: "text", text: `${insights.daily_summary}\n• 建議：${insights.advisory}\n• 閉環驗證：${insights.watering_check_text}` },
             ]);
           } else if (["AI顧問", "AI 顧問", "顧問", "ai"].includes(text)) {
             await replyLine(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, [buildAiPromptMessage()]);
