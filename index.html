@@ -129,16 +129,22 @@
     <!-- ==================== 區塊 3：智慧灌溉與水箱卡 (42% : 58% 雙欄) ==================== -->
     <section class="ds-card p-4">
       <div class="grid grid-cols-12 gap-3 items-stretch">
-        <!-- 左欄 42% (5 cols)：儲水箱狀態 -->
+        <!-- 左欄 42% (5 cols)：儲水箱狀態 (軟體估算剩餘水量) -->
         <div id="tankBox" class="col-span-5 rounded-[12px] bg-[#F7F8FA] border border-[#EAECEF] p-3 flex flex-col justify-between transition-colors">
           <div class="flex items-center justify-between">
             <span id="tankTitle" class="text-[13px] font-medium text-[#374151]">儲水箱</span>
             <!-- 垂直水位刻度小圖示 -->
             <div id="tankGauge" class="w-3 h-5 rounded-[3px] border border-[#6B7280] p-[1.5px] flex flex-col justify-end">
-              <div id="tankGaugeFill" class="w-full h-3/4 bg-[#15803D] rounded-[1px] transition-all"></div>
+              <div id="tankGaugeFill" class="w-full bg-[#15803D] rounded-[1px] transition-all" style="height: 100%"></div>
             </div>
           </div>
-          <div id="tankStatusText" class="text-[14px] font-semibold text-[#111827] mt-3">存水正常</div>
+          <div class="mt-2">
+            <div id="tankStatusText" class="text-[14px] font-semibold text-[#111827] tabular-nums">500 ml</div>
+            <div class="flex items-center justify-between mt-1">
+              <span id="tankPercentText" class="text-[11px] text-[#6B7280] tabular-nums">估算 100%</span>
+              <button onclick="refillTank()" class="text-[11px] font-semibold text-[#15803D] hover:underline">補滿</button>
+            </div>
+          </div>
         </div>
 
         <!-- 右欄 58% (7 cols)：澆水控制 -->
@@ -289,6 +295,26 @@
             <button id="durBtn3" onclick="setPumpDuration(3)" class="px-3 py-1 rounded-[8px] bg-[#15803D] text-white font-semibold">3 秒</button>
             <button id="durBtn5" onclick="setPumpDuration(5)" class="px-3 py-1 rounded-[8px] text-[#6B7280] font-semibold">5 秒</button>
             <button id="durBtn10" onclick="setPumpDuration(10)" class="px-3 py-1 rounded-[8px] text-[#6B7280] font-semibold">10 秒</button>
+          </div>
+        </div>
+
+        <!-- 2.5 水箱容量與估算流速 -->
+        <div class="space-y-2 pt-1 border-t border-[#EAECEF]">
+          <div class="flex items-center justify-between">
+            <span class="text-[13px] font-medium text-[#374151]">水箱總容量</span>
+            <div class="inline-flex p-0.5 bg-[#F7F8FA] border border-[#EAECEF] rounded-[10px] text-[12px]">
+              <button id="capBtn500" onclick="setTankConfig(500)" class="px-2.5 py-1 rounded-[8px] bg-[#15803D] text-white font-semibold">500 ml</button>
+              <button id="capBtn1000" onclick="setTankConfig(1000)" class="px-2.5 py-1 rounded-[8px] text-[#6B7280] font-semibold">1000 ml</button>
+              <button id="capBtn1500" onclick="setTankConfig(1500)" class="px-2.5 py-1 rounded-[8px] text-[#6B7280] font-semibold">1500 ml</button>
+            </div>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-[13px] font-medium text-[#374151]">馬達估算流速</span>
+            <div class="inline-flex p-0.5 bg-[#F7F8FA] border border-[#EAECEF] rounded-[10px] text-[12px]">
+              <button id="flowBtn5" onclick="setTankFlow(5)" class="px-2.5 py-1 rounded-[8px] text-[#6B7280] font-semibold">5 ml/s</button>
+              <button id="flowBtn10" onclick="setTankFlow(10)" class="px-2.5 py-1 rounded-[8px] bg-[#15803D] text-white font-semibold">10 ml/s</button>
+              <button id="flowBtn20" onclick="setTankFlow(20)" class="px-2.5 py-1 rounded-[8px] text-[#6B7280] font-semibold">20 ml/s</button>
+            </div>
           </div>
         </div>
 
@@ -582,6 +608,12 @@
         document.getElementById("autoThresholdRange").value = userSettings.autoThreshold;
         document.getElementById("thresholdValLabel").textContent = userSettings.autoThreshold;
       }
+      if (currentStatus.tank_capacity_ml) {
+        highlightTankCapButtons(Number(currentStatus.tank_capacity_ml));
+      }
+      if (currentStatus.pump_flow_ml_per_sec) {
+        highlightTankFlowButtons(Number(currentStatus.pump_flow_ml_per_sec));
+      }
     }
 
     function updateHeroCard(s) {
@@ -612,27 +644,39 @@
     }
 
     function updateTankAndPump(s) {
-      // 左欄：儲水箱狀態
+      // 左欄：儲水箱狀態 (軟體估算剩餘水量)
       const tankBox = document.getElementById("tankBox");
       const tankTitle = document.getElementById("tankTitle");
       const tankStatus = document.getElementById("tankStatusText");
+      const tankPercentEl = document.getElementById("tankPercentText");
       const tankGauge = document.getElementById("tankGauge");
       const tankFill = document.getElementById("tankGaugeFill");
+
+      const capMl = Math.max(1, Number(s.tank_capacity_ml) || 500);
+      const remMl = Math.max(0, Math.min(capMl, Number(s.tank_remaining_ml ?? capMl)));
+      const pct = s.tank_percent !== undefined ? Math.max(0, Math.min(100, Math.round(Number(s.tank_percent)))) : Math.round((remMl / capMl) * 100);
+      const fillHeight = Math.max(6, pct);
 
       if (s.water_ok === false) {
         tankBox.className = "col-span-5 rounded-[12px] bg-[#FEF3C7] border border-[#FDE68A] p-3 flex flex-col justify-between transition-colors";
         tankTitle.className = "text-[13px] font-medium text-[#D97706]";
-        tankStatus.className = "text-[14px] font-semibold text-[#D97706] mt-3";
-        tankStatus.textContent = "請補充水源";
+        tankStatus.className = "text-[14px] font-semibold text-[#D97706] tabular-nums";
+        tankStatus.textContent = `${Math.round(remMl)} ml`;
+        tankPercentEl.className = "text-[11px] text-[#D97706] tabular-nums";
+        tankPercentEl.textContent = `缺水 ${pct}%`;
         tankGauge.className = "w-3 h-5 rounded-[3px] border border-[#D97706] p-[1.5px] flex flex-col justify-end";
-        tankFill.className = "w-full h-1/5 bg-[#D97706] rounded-[1px] transition-all";
+        tankFill.className = "w-full bg-[#D97706] rounded-[1px] transition-all";
+        tankFill.style.height = `${fillHeight}%`;
       } else {
         tankBox.className = "col-span-5 rounded-[12px] bg-[#F7F8FA] border border-[#EAECEF] p-3 flex flex-col justify-between transition-colors";
         tankTitle.className = "text-[13px] font-medium text-[#374151]";
-        tankStatus.className = "text-[14px] font-semibold text-[#111827] mt-3";
-        tankStatus.textContent = "存水正常";
+        tankStatus.className = "text-[14px] font-semibold text-[#111827] tabular-nums";
+        tankStatus.textContent = `${Math.round(remMl)} ml`;
+        tankPercentEl.className = "text-[11px] text-[#6B7280] tabular-nums";
+        tankPercentEl.textContent = `估算 ${pct}%`;
         tankGauge.className = "w-3 h-5 rounded-[3px] border border-[#6B7280] p-[1.5px] flex flex-col justify-end";
-        tankFill.className = "w-full h-3/4 bg-[#15803D] rounded-[1px] transition-all";
+        tankFill.className = "w-full bg-[#15803D] rounded-[1px] transition-all";
+        tankFill.style.height = `${fillHeight}%`;
       }
 
       // 右欄：按鈕互動狀態機
@@ -757,6 +801,70 @@
       cooldownRemaining = 0;
       updateTankAndPump(currentStatus);
       showToast("已重置冷卻鎖定");
+    }
+
+    async function refillTank() {
+      try {
+        const res = await fetch(`${API_BASE}/api/tank/refill`, { method: "POST" });
+        if (!res.ok) throw new Error(res.status);
+        const data = await res.json();
+        showToast(`已補滿水箱 (${data.tank_capacity_ml} ml)`);
+        handleStatusUpdate({ ...currentStatus, ...data });
+      } catch (_) {
+        showToast("補滿設定失敗");
+      }
+    }
+
+    function highlightTankCapButtons(cap) {
+      [500, 1000, 1500].forEach(v => {
+        const el = document.getElementById(`capBtn${v}`);
+        if (el) el.className = v === cap
+          ? "px-2.5 py-1 rounded-[8px] bg-[#15803D] text-white font-semibold"
+          : "px-2.5 py-1 rounded-[8px] text-[#6B7280] font-semibold";
+      });
+    }
+
+    function highlightTankFlowButtons(flow) {
+      [5, 10, 20].forEach(v => {
+        const el = document.getElementById(`flowBtn${v}`);
+        if (el) el.className = v === Math.round(flow)
+          ? "px-2.5 py-1 rounded-[8px] bg-[#15803D] text-white font-semibold"
+          : "px-2.5 py-1 rounded-[8px] text-[#6B7280] font-semibold";
+      });
+    }
+
+    async function setTankConfig(capMl) {
+      highlightTankCapButtons(capMl);
+      try {
+        const res = await fetch(`${API_BASE}/api/tank/config`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tank_capacity_ml: capMl })
+        });
+        if (!res.ok) throw new Error(res.status);
+        const data = await res.json();
+        handleStatusUpdate({ ...currentStatus, ...data });
+        showToast(`水箱容量已設為 ${capMl} ml`);
+      } catch (_) {
+        showToast("設定失敗");
+      }
+    }
+
+    async function setTankFlow(flowMl) {
+      highlightTankFlowButtons(flowMl);
+      try {
+        const res = await fetch(`${API_BASE}/api/tank/config`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pump_flow_ml_per_sec: flowMl })
+        });
+        if (!res.ok) throw new Error(res.status);
+        const data = await res.json();
+        handleStatusUpdate({ ...currentStatus, ...data });
+        showToast(`估算流速已設為 ${flowMl} ml/s`);
+      } catch (_) {
+        showToast("設定失敗");
+      }
     }
 
     // ==================== 歷史圖表 ====================

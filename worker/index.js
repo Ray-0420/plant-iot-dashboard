@@ -93,6 +93,18 @@ async function ensureTables(db) {
   try {
     await db.prepare("ALTER TABLE status ADD COLUMN auto_threshold INTEGER DEFAULT 35").run();
   } catch (_) {}
+  try {
+    await db.prepare("ALTER TABLE status ADD COLUMN tank_capacity_ml INTEGER DEFAULT 500").run();
+  } catch (_) {}
+  try {
+    await db.prepare("ALTER TABLE status ADD COLUMN tank_remaining_ml INTEGER DEFAULT 500").run();
+  } catch (_) {}
+  try {
+    await db.prepare("ALTER TABLE status ADD COLUMN pump_flow_ml_per_sec REAL DEFAULT 10").run();
+  } catch (_) {}
+  try {
+    await db.prepare("ALTER TABLE status ADD COLUMN water_low_threshold_ml INTEGER DEFAULT 50").run();
+  } catch (_) {}
 }
 
 // 發送 LINE Reply 訊息
@@ -208,7 +220,9 @@ function buildStatusFlex(s, isOnline = false) {
               { type: "text", text: "儲水箱", size: "sm", color: "#6B7280", flex: 1 },
               {
                 type: "text",
-                text: waterOk ? "存水正常" : "請補充水源",
+                text: waterOk
+                  ? `約 ${Math.round(Number(s.tank_remaining_ml ?? 500))} ml (${Math.round((Number(s.tank_remaining_ml ?? 500) / Math.max(1, Number(s.tank_capacity_ml ?? 500))) * 100)}%)`
+                  : `缺水 (${Math.round(Number(s.tank_remaining_ml ?? 0))} ml)`,
                 size: "sm",
                 weight: "bold",
                 color: waterOk ? "#111827" : "#D97706",
@@ -325,11 +339,23 @@ export default {
         ? row.system_status
         : "ESP32 離線";
 
+      const capMl = Math.max(1, Number(row.tank_capacity_ml) || 500);
+      const remMl = Math.max(0, Math.min(capMl, Number(row.tank_remaining_ml ?? capMl)));
+      const lowMl = Math.max(0, Number(row.water_low_threshold_ml) || 50);
+      const flowMlPerSec = Math.max(0.1, Number(row.pump_flow_ml_per_sec) || 10);
+      const tankPercent = Math.round((remMl / capMl) * 100);
+      const effectiveWaterOk = Boolean(row.force_water_ok) || remMl > lowMl;
+
       return jsonResponse({
         ...row,
         online: isOnline,
         system_status: actualStatus,
-        water_ok: Boolean(row.water_ok),
+        water_ok: effectiveWaterOk,
+        tank_capacity_ml: capMl,
+        tank_remaining_ml: Math.round(remMl),
+        tank_percent: tankPercent,
+        pump_flow_ml_per_sec: flowMlPerSec,
+        water_low_threshold_ml: lowMl,
         force_pump: Boolean(row.force_pump),
         test_led: Boolean(row.test_led),
         force_water_ok: Boolean(row.force_water_ok),
@@ -421,6 +447,55 @@ export default {
       return jsonResponse({ status: "ok", pump_duration: nextDuration, auto_threshold: nextThreshold });
     }
 
+    // 3.96 POST /api/tank/refill (補滿水箱，重置軟體估算剩餘水量)
+    if (path === "/api/tank/refill" && request.method === "POST") {
+      const current = await env.DB.prepare("SELECT tank_capacity_ml FROM status WHERE id = 1").first();
+      const capMl = Math.max(1, Number(current.tank_capacity_ml) || 500);
+      await env.DB.prepare(
+        "UPDATE status SET tank_remaining_ml = ?, water_ok = 1, last_water_alert = 0 WHERE id = 1"
+      ).bind(capMl).run();
+      return jsonResponse({
+        status: "ok",
+        tank_capacity_ml: capMl,
+        tank_remaining_ml: capMl,
+        tank_percent: 100,
+        water_ok: true,
+      });
+    }
+
+    // 3.97 POST /api/tank/config (設定水箱容量、流速與低水位門檻)
+    if (path === "/api/tank/config" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const current = await env.DB.prepare(
+        "SELECT tank_capacity_ml, tank_remaining_ml, pump_flow_ml_per_sec, water_low_threshold_ml FROM status WHERE id = 1"
+      ).first();
+      const capMl = body.tank_capacity_ml !== undefined
+        ? Math.min(10000, Math.max(50, Math.round(Number(body.tank_capacity_ml) || 500)))
+        : (Number(current.tank_capacity_ml) || 500);
+      const flowMl = body.pump_flow_ml_per_sec !== undefined
+        ? Math.min(200, Math.max(1, Number(body.pump_flow_ml_per_sec) || 10))
+        : (Number(current.pump_flow_ml_per_sec) || 10);
+      const lowMl = body.water_low_threshold_ml !== undefined
+        ? Math.min(Math.round(capMl * 0.5), Math.max(0, Math.round(Number(body.water_low_threshold_ml) || 50)))
+        : Math.min(Math.round(capMl * 0.5), Math.max(0, Number(current.water_low_threshold_ml) || 50));
+      const remMl = Math.min(capMl, Math.max(0, Number(current.tank_remaining_ml ?? capMl)));
+      const waterOk = remMl > lowMl ? 1 : 0;
+
+      await env.DB.prepare(
+        "UPDATE status SET tank_capacity_ml = ?, tank_remaining_ml = ?, pump_flow_ml_per_sec = ?, water_low_threshold_ml = ?, water_ok = ? WHERE id = 1"
+      ).bind(capMl, remMl, flowMl, lowMl, waterOk).run();
+
+      return jsonResponse({
+        status: "ok",
+        tank_capacity_ml: capMl,
+        tank_remaining_ml: Math.round(remMl),
+        tank_percent: Math.round((remMl / capMl) * 100),
+        pump_flow_ml_per_sec: flowMl,
+        water_low_threshold_ml: lowMl,
+        water_ok: Boolean(waterOk),
+      });
+    }
+
     // 重置資料庫為未連線空狀態
     if (path === "/api/reset" && request.method === "POST") {
       await env.DB.batch([
@@ -445,12 +520,26 @@ export default {
       const ledDone = body.led_done === true;
       const isBoot = body.boot === true;
 
-      const current = await env.DB.prepare("SELECT force_pump, test_led, last_water_alert, last_ack, screen_mode, force_water_ok, sim_soil, pump_duration, auto_threshold FROM status WHERE id = 1").first();
+      const current = await env.DB.prepare("SELECT force_pump, test_led, last_water_alert, last_ack, screen_mode, force_water_ok, sim_soil, pump_duration, auto_threshold, tank_capacity_ml, tank_remaining_ml, pump_flow_ml_per_sec, water_low_threshold_ml FROM status WHERE id = 1").first();
       const nextForcePump = pumpDone ? 0 : current.force_pump;
       const nextTestLed = ledDone ? 0 : current.test_led;
       const screenMode = current.screen_mode || "auto";
       const pumpDuration = Number(current.pump_duration) || 3;
       const autoThreshold = Number(current.auto_threshold) || 35;
+      const tankCapMl = Math.max(1, Number(current.tank_capacity_ml) || 500);
+      const flowMlPerSec = Math.max(0.1, Number(current.pump_flow_ml_per_sec) || 10);
+      const lowThresholdMl = Math.max(0, Number(current.water_low_threshold_ml) || 50);
+      let nextTankRemMl = Math.max(0, Math.min(tankCapMl, Number(current.tank_remaining_ml ?? tankCapMl)));
+
+      // 每次澆水完成 (pump_done=true) 自動依秒數 × 流速扣除估算水量
+      if (pumpDone) {
+        const usedSec = Number(body.pump_used_sec) > 0 ? Number(body.pump_used_sec) : pumpDuration;
+        const usedMl = Math.round(usedSec * flowMlPerSec);
+        nextTankRemMl = Math.max(0, nextTankRemMl - usedMl);
+      }
+      const virtualWaterOk = nextTankRemMl > lowThresholdMl;
+      const tankPercent = Math.round((nextTankRemMl / tankCapMl) * 100);
+
       // 每次 ESP32 重啟/重刷 (boot=true) 自動關閉工程模式「強制有水」與「模擬土壤濕度」
       const overrideWaterOk = isBoot ? false : Boolean(current.force_water_ok);
       const simSoil = isBoot ? -1 : (current.sim_soil !== null && current.sim_soil !== undefined ? Number(current.sim_soil) : -1);
@@ -472,10 +561,11 @@ export default {
           }
         }
         if (pumpDone) {
-          nextLastAck = `✅ ESP32 已收到澆水指令並執行 (${nowStr})`;
+          const usedSec = Number(body.pump_used_sec) > 0 ? Number(body.pump_used_sec) : pumpDuration;
+          nextLastAck = `✅ 澆水 ${usedSec}s 完成，剩餘約 ${Math.round(nextTankRemMl)} ml (${nowStr})`;
           if (env.LINE_CHANNEL_ACCESS_TOKEN && targetUser) {
             await pushLine(env.LINE_CHANNEL_ACCESS_TOKEN, targetUser, [
-              { type: "text", text: `💧【ESP32 接收確認】\nESP32 已收到「強制澆水」並完成 3 秒執行！\n🕒 ${nowStr}` },
+              { type: "text", text: `💧【ESP32 澆水完成】\n已完成 ${usedSec} 秒滴灌，估算剩餘水量約 ${Math.round(nextTankRemMl)} ml (${tankPercent}%)。\n🕒 ${nowStr}` },
             ]);
           }
         }
@@ -504,10 +594,13 @@ export default {
       const temp = body.temperature !== undefined && body.temperature !== null ? Number(body.temperature) : null;
       const humi = body.air_humidity !== undefined && body.air_humidity !== null ? Number(body.air_humidity) : null;
       const light = body.light_level || "正常日照";
-      const waterOk = overrideWaterOk ? 1 : (body.water_ok === false ? 0 : 1);
+      const isVirtualWater = body.water_mode === "virtual";
+      const waterOk = overrideWaterOk ? 1 : (isVirtualWater ? (virtualWaterOk ? 1 : 0) : (body.water_ok === false ? 0 : 1));
       const sysStatus = overrideWaterOk
         ? "正常運作中 (測試有水)"
-        : (body.system_status || (waterOk ? (temp !== null && temp > 32 ? "高溫避險暫緩" : "正常運作中") : "儲水箱缺水鎖死"));
+        : (!waterOk
+          ? "儲水箱缺水鎖死"
+          : (body.system_status || (temp !== null && temp > 32 ? "高溫避險暫緩" : "正常運作中")));
 
       // 若水箱缺水且距離上次推播超過 2 小時 (7200 秒)，主動發送 LINE 警報
       let nextAlertTs = current.last_water_alert || 0;
@@ -518,7 +611,7 @@ export default {
           await pushLine(env.LINE_CHANNEL_ACCESS_TOKEN, targetUser, [
             {
               type: "text",
-              text: `🚨【智慧水箱緊急警報】\n儲水箱已見底缺水！為防止水泵乾燒，馬達已強制鎖死。\n\n💧 目前土壤濕度：${soil ?? "--"}%\n🌡️ 環境氣溫：${temp ?? "--"}°C\n📊 開啟儀表板：${LIFF_URL}`,
+              text: `🚨【智慧水箱低水位警報】\n估算剩餘水量僅約 ${Math.round(nextTankRemMl)} ml (${tankPercent}%)，馬達已暫停保護！\n\n💧 目前土壤濕度：${soil ?? "--"}%\n🌡️ 環境氣溫：${temp ?? "--"}°C\n✅ 補水後請傳送「已補水」或至面板點擊「補滿水箱」：${LIFF_URL}`,
             },
           ]);
           nextAlertTs = nowSec;
@@ -528,9 +621,9 @@ export default {
       await env.DB.prepare(`
         UPDATE status
         SET soil_moisture = ?, temperature = ?, air_humidity = ?, light_level = ?,
-            water_ok = ?, system_status = ?, force_pump = ?, test_led = ?, last_ack = ?, last_water_alert = ?, last_heartbeat = ?, updated_at = ?
+            water_ok = ?, tank_remaining_ml = ?, system_status = ?, force_pump = ?, test_led = ?, last_ack = ?, last_water_alert = ?, last_heartbeat = ?, updated_at = ?
         WHERE id = 1
-      `).bind(soil, temp, humi, light, waterOk, sysStatus, nextForcePump, nextTestLed, nextLastAck, nextAlertTs, nowSec, nowStr).run();
+      `).bind(soil, temp, humi, light, waterOk, nextTankRemMl, sysStatus, nextForcePump, nextTestLed, nextLastAck, nextAlertTs, nowSec, nowStr).run();
 
       if (soil !== null && temp !== null && humi !== null) {
         await env.DB.prepare(
@@ -546,6 +639,9 @@ export default {
         sim_soil: simSoil,
         pump_duration: pumpDuration,
         auto_threshold: autoThreshold,
+        tank_capacity_ml: tankCapMl,
+        tank_remaining_ml: Math.round(nextTankRemMl),
+        tank_percent: tankPercent,
         screen_mode: screenMode,
         water_ok: Boolean(waterOk),
       });
@@ -573,15 +669,24 @@ export default {
 
           if (["狀態", "即時狀態", "水箱", "查詢", "儀表板"].includes(text)) {
             await replyLine(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, [buildStatusFlex(row, isOnline)]);
+          } else if (["已補水", "補滿水", "補水完成", "已加水", "加水完成"].includes(text)) {
+            const capMl = Math.max(1, Number(row.tank_capacity_ml) || 500);
+            await env.DB.prepare(
+              "UPDATE status SET tank_remaining_ml = ?, water_ok = 1, last_water_alert = 0 WHERE id = 1"
+            ).bind(capMl).run();
+            await replyLine(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, [
+              { type: "text", text: `✅ 已重置水箱水量！目前估算剩餘 ${capMl} ml (100%)。` },
+            ]);
           } else if (["澆水", "立即澆水", "強制澆水", "補水"].includes(text)) {
-            if (!row.water_ok) {
+            if (!row.water_ok && !row.force_water_ok) {
               await replyLine(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, [
-                { type: "text", text: "❌ 儲水箱目前缺水見底，為避免馬達空轉乾燒，已禁止澆水！請先加水。" },
+                { type: "text", text: "❌ 儲水箱估算水量不足，為避免馬達空轉乾燒，已禁止澆水！補水後請傳送「已補水」。" },
               ]);
             } else {
+              const dur = Number(row.pump_duration) || 3;
               await env.DB.prepare("UPDATE status SET force_pump = 1 WHERE id = 1").run();
               await replyLine(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, [
-                { type: "text", text: "💧 已收到澆水指令！已排程 ESP32 進行 3 秒定量滴灌。" },
+                { type: "text", text: `💧 已收到澆水指令！已排程 ESP32 進行 ${dur} 秒定量滴灌。` },
               ]);
             }
           } else if (["AI顧問", "AI 顧問", "顧問", "ai"].includes(text)) {

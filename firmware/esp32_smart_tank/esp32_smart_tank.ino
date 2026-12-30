@@ -28,6 +28,10 @@ const char* TELEMETRY_URL = "https://plant-iot-api.bqcgnbp9m4.workers.dev/api/te
 // true  = 已接上所有感測器（讀取真實土壤/DHT11/水位/光照）
 #define HAS_SENSORS true
 
+// true  = 無實體水位感測器，改由雲端「軟體估算剩餘水量」並同步鎖定保護
+// false = 使用 GPIO 35 實體水位感測器
+#define USE_VIRTUAL_WATER_LEVEL true
+
 // ==================== 2. 腳位定義 ====================
 #define PIN_STATUS_LED  2    // ESP32 板載藍燈
 #define PIN_SOIL_ADC    34   // 電容式土壤濕度
@@ -60,6 +64,8 @@ unsigned long lastAutoWaterTime = 0;
 const unsigned long AUTO_WATER_COOLDOWN_MS = 30000; // 自動澆水後至少冷卻 30 秒
 bool isFirstBootSync = true;
 bool lastForceWaterOk = false;
+bool lastVirtualWaterOk = true;
+bool autoWaterTriggeredThisLoop = false;
 int lastSimSoil = -1;
 String lastFaceDrawn = "";
 uint16_t lastColorDrawn = 0;
@@ -191,7 +197,7 @@ void loop() {
     }
 
     int waterAdc = analogRead(PIN_WATER_ADC);
-    bool rawWaterOk = (waterAdc >= WATER_LOW_ADC);
+    bool rawWaterOk = USE_VIRTUAL_WATER_LEVEL ? lastVirtualWaterOk : (waterAdc >= WATER_LOW_ADC);
     waterOk = rawWaterOk || lastForceWaterOk;
     float temp = 0.0;
     float humi = 0.0;
@@ -204,13 +210,16 @@ void loop() {
     }
     String lightLevel = readLightLevel();
 
-    Serial.printf("[感測] 土壤RAW:%d(%.1f%%%s) 水位ADC:%d(%s) 氣溫:%.1fC 濕度:%.1f%% 光照:%s\n",
-                  soilRaw, soil, soilFault ? ",異常" : "", waterAdc, waterOk ? "正常" : "缺水", temp, humi, lightLevel.c_str());
+    Serial.printf("[感測] 土壤RAW:%d(%.1f%%%s) 水位:%s(%s) 氣溫:%.1fC 濕度:%.1f%% 光照:%s\n",
+                  soilRaw, soil, soilFault ? ",異常" : "",
+                  USE_VIRTUAL_WATER_LEVEL ? "軟體估算" : String(waterAdc).c_str(),
+                  waterOk ? "正常" : "缺水", temp, humi, lightLevel.c_str());
 
     String sysStatus = "正常運作中";
     String infoStr = soilFault
       ? ("Soil:ERR Temp:" + String(temp, 1) + "C")
       : ("Soil:" + String((int)soil) + "% Temp:" + String(temp, 1) + "C");
+    autoWaterTriggeredThisLoop = false;
 
     if (!waterOk) {
       sysStatus = "儲水箱缺水鎖死";
@@ -228,6 +237,7 @@ void loop() {
       drawRoundScreen("( > _ < )", "Thirsty!", GC9A01A_BLUE, infoStr);
       runPumpAndLed3Seconds();
       lastAutoWaterTime = millis();
+      autoWaterTriggeredThisLoop = true;
     } else {
       drawRoundScreen("( ^ v ^ )", "Happy", GC9A01A_GREEN, infoStr);
     }
@@ -238,6 +248,11 @@ void loop() {
     doc["air_humidity"] = round(humi * 10) / 10.0;
     doc["light_level"] = lightLevel;
     doc["water_ok"] = waterOk;
+    if (USE_VIRTUAL_WATER_LEVEL) doc["water_mode"] = "virtual";
+    if (autoWaterTriggeredThisLoop) {
+      doc["pump_done"] = true;
+      doc["pump_used_sec"] = max(1, (int)(pumpDurationMs / 1000UL));
+    }
     doc["system_status"] = sysStatus;
   }
 
@@ -277,7 +292,11 @@ void loop() {
             lastSimSoil = simSoil;
             lastFaceDrawn = ""; // 立即觸發圓形螢幕重繪
           }
+          if (USE_VIRTUAL_WATER_LEVEL && resDoc.containsKey("water_ok")) {
+            lastVirtualWaterOk = resDoc["water_ok"] | true;
+          }
           if (forceWaterOk) waterOk = true;
+          else if (USE_VIRTUAL_WATER_LEVEL) waterOk = lastVirtualWaterOk;
 
           // 工程模式模擬乾燥：即時觸發自動澆水 (依網頁設定之秒數)
           if (simSoil >= 0 && simSoil < soilAutoThreshold && waterOk && (millis() - lastAutoWaterTime > AUTO_WATER_COOLDOWN_MS)) {
@@ -285,6 +304,19 @@ void loop() {
             drawRoundScreen("( > _ < )", "Thirsty!", GC9A01A_BLUE, "Sim Soil:" + String(simSoil) + "%");
             runPumpAndLed3Seconds();
             lastAutoWaterTime = millis();
+
+            HTTPClient ackSim;
+            if (ackSim.begin(client, TELEMETRY_URL)) {
+              ackSim.addHeader("Content-Type", "application/json");
+              doc["pump_done"] = true;
+              doc["pump_used_sec"] = max(1, (int)(pumpDurationMs / 1000UL));
+              String ackPayload;
+              serializeJson(doc, ackPayload);
+              ackSim.POST(ackPayload);
+              ackSim.end();
+              doc.remove("pump_done");
+              doc.remove("pump_used_sec");
+            }
           }
 
           if (strcmp(screenMode, "happy") == 0) {
@@ -324,6 +356,7 @@ void loop() {
             if (ackHttp.begin(client, TELEMETRY_URL)) {
               ackHttp.addHeader("Content-Type", "application/json");
               doc["pump_done"] = true;
+              doc["pump_used_sec"] = max(1, (int)(pumpDurationMs / 1000UL));
               String ackPayload;
               serializeJson(doc, ackPayload);
               ackHttp.POST(ackPayload);
