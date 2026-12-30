@@ -523,7 +523,7 @@ export default {
       const current = await env.DB.prepare("SELECT force_pump, test_led, last_water_alert, last_ack, screen_mode, force_water_ok, sim_soil, pump_duration, auto_threshold, tank_capacity_ml, tank_remaining_ml, pump_flow_ml_per_sec, water_low_threshold_ml FROM status WHERE id = 1").first();
       const nextForcePump = pumpDone ? 0 : current.force_pump;
       const nextTestLed = ledDone ? 0 : current.test_led;
-      const screenMode = current.screen_mode || "auto";
+      const screenMode = isBoot ? "auto" : (current.screen_mode || "auto");
       const pumpDuration = Number(current.pump_duration) || 3;
       const autoThreshold = Number(current.auto_threshold) || 35;
       const tankCapMl = Math.max(1, Number(current.tank_capacity_ml) || 500);
@@ -540,11 +540,11 @@ export default {
       const virtualWaterOk = nextTankRemMl > lowThresholdMl;
       const tankPercent = Math.round((nextTankRemMl / tankCapMl) * 100);
 
-      // 每次 ESP32 重啟/重刷 (boot=true) 自動關閉工程模式「強制有水」與「模擬土壤濕度」
+      // 每次 ESP32 重啟/重刷 (boot=true) 自動關閉工程模式「強制有水」、「模擬土壤濕度」與「螢幕測試表情」
       const overrideWaterOk = isBoot ? false : Boolean(current.force_water_ok);
       const simSoil = isBoot ? -1 : (current.sim_soil !== null && current.sim_soil !== undefined ? Number(current.sim_soil) : -1);
       if (isBoot) {
-        await env.DB.prepare("UPDATE status SET force_water_ok = 0, sim_soil = -1 WHERE id = 1").run();
+        await env.DB.prepare("UPDATE status SET force_water_ok = 0, sim_soil = -1, screen_mode = 'auto' WHERE id = 1").run();
       }
       let nextLastAck = current.last_ack || "";
 

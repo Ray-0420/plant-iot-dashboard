@@ -20,6 +20,7 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_GC9A01A.h>
 #include <Adafruit_AHTX0.h>
+#include "zh_glyphs.h"
 
 // ==================== 1. 雲端 API 與模式設定 ====================
 const char* TELEMETRY_URL = "https://plant-iot-api.bqcgnbp9m4.workers.dev/api/telemetry";
@@ -68,7 +69,39 @@ bool lastVirtualWaterOk = true;
 bool autoWaterTriggeredThisLoop = false;
 int lastSimSoil = -1;
 String lastFaceDrawn = "";
+String lastLabelDrawn = "";
 uint16_t lastColorDrawn = 0;
+
+void drawZhCentered(const String& utf8Str, int y, uint16_t color, int spacing = 2) {
+  // 計算字數 (支援 3-byte UTF-8 中文)
+  int count = 0;
+  int len = utf8Str.length();
+  for (int i = 0; i < len; ) {
+    uint8_t c = (uint8_t)utf8Str[i];
+    if ((c & 0xF0) == 0xE0) i += 3;
+    else if ((c & 0xE0) == 0xC0) i += 2;
+    else i += 1;
+    count++;
+  }
+  int totalW = count * ZH_GLYPH_SIZE + max(0, count - 1) * spacing;
+  int x = (240 - totalW) / 2;
+
+  for (int i = 0; i < len; ) {
+    uint8_t c = (uint8_t)utf8Str[i];
+    int step = ((c & 0xF0) == 0xE0) ? 3 : (((c & 0xE0) == 0xC0) ? 2 : 1);
+    String ch = utf8Str.substring(i, i + step);
+    i += step;
+
+    for (int g = 0; g < ZH_GLYPH_COUNT; g++) {
+      const char* glyphUtf8 = (const char*)pgm_read_ptr(&ZH_GLYPHS[g].utf8);
+      if (ch == glyphUtf8) {
+        tft.drawBitmap(x, y, ZH_GLYPHS[g].bitmap, ZH_GLYPH_SIZE, ZH_GLYPH_SIZE, color);
+        break;
+      }
+    }
+    x += ZH_GLYPH_SIZE + spacing;
+  }
+}
 
 void blinkLed(int times, int ms) {
   for (int i = 0; i < times; i++) {
@@ -80,8 +113,9 @@ void blinkLed(int times, int ms) {
 }
 
 void drawRoundScreen(const String& face, const String& label, uint16_t ringColor, const String& infoLine) {
-  if (face == lastFaceDrawn && ringColor == lastColorDrawn) return;
+  if (face == lastFaceDrawn && label == lastLabelDrawn && ringColor == lastColorDrawn) return;
   lastFaceDrawn = face;
+  lastLabelDrawn = label;
   lastColorDrawn = ringColor;
 
   tft.fillScreen(GC9A01A_BLACK);
@@ -90,11 +124,8 @@ void drawRoundScreen(const String& face, const String& label, uint16_t ringColor
   tft.drawCircle(120, 120, 114, ringColor);
   tft.drawCircle(120, 120, 112, ringColor);
 
-  // 頂部標題
-  tft.setTextSize(2);
-  tft.setTextColor(GC9A01A_LIGHTGREY);
-  tft.setCursor(58, 36);
-  tft.print("SmartTank");
+  // 頂部中文標題
+  drawZhCentered("智慧水箱", 34, GC9A01A_LIGHTGREY, 4);
 
   // 中央機器人表情
   tft.setTextSize(3);
@@ -102,12 +133,8 @@ void drawRoundScreen(const String& face, const String& label, uint16_t ringColor
   tft.setCursor(26, 98);
   tft.print(face);
 
-  // 下方狀態文字
-  tft.setTextSize(2);
-  tft.setTextColor(GC9A01A_WHITE);
-  int labelX = max(20, 120 - (int)label.length() * 6);
-  tft.setCursor(labelX, 152);
-  tft.print(label);
+  // 下方中文狀態文字
+  drawZhCentered(label, 148, GC9A01A_WHITE, 3);
 
   // 底部數值/連線資訊
   tft.setTextSize(1);
@@ -120,7 +147,7 @@ void drawRoundScreen(const String& face, const String& label, uint16_t ringColor
 void runPumpAndLed3Seconds() {
   int sec = max(1, (int)(pumpDurationMs / 1000));
   Serial.printf("💡 [確認] 啟動澆水！GPIO 2 亮燈 ＋ 水泵啟動 %d 秒\n", sec);
-  drawRoundScreen("( ^ o ^ )", "Watering...", GC9A01A_CYAN, "Pump Active " + String(sec) + "s");
+  drawRoundScreen("( ^ o ^ )", "澆水中", GC9A01A_CYAN, "Pump Active " + String(sec) + "s");
   digitalWrite(PIN_STATUS_LED, HIGH);
   digitalWrite(PIN_PUMP_RELAY, HIGH);
   delay(pumpDurationMs);
@@ -157,7 +184,7 @@ void setup() {
   SPI.begin(18, -1, 23, TFT_CS);
   tft.begin(2000000);
   tft.setRotation(3); // 旋轉 270 度 (逆時針 90 度)
-  drawRoundScreen("( - _ - )", "Connecting", GC9A01A_YELLOW, "WiFi Setup...");
+  drawRoundScreen("( - _ - )", "連線中", GC9A01A_YELLOW, "WiFi Setup...");
 
   WiFiManager wm;
   wm.setConfigPortalTimeout(180);
@@ -170,7 +197,7 @@ void setup() {
 
   Serial.println("\n✅ WiFi 已連線 IP: " + WiFi.localIP().toString());
   blinkLed(3, 80); // 開機連線快閃 3 下
-  drawRoundScreen("( ^ v ^ )", "Online!", GC9A01A_GREEN, WiFi.localIP().toString());
+  drawRoundScreen("( ^ v ^ )", "已上線", GC9A01A_GREEN, WiFi.localIP().toString());
 }
 
 void loop() {
@@ -184,7 +211,7 @@ void loop() {
   if (!HAS_SENSORS) {
     doc["no_sensors"] = true;
     Serial.println("[純主控測試] ESP32 已連線，等待手機指令...");
-    drawRoundScreen("( ^ v ^ )", "Ready", GC9A01A_GREEN, "WiFi Connected");
+    drawRoundScreen("( ^ v ^ )", "狀態良好", GC9A01A_GREEN, "WiFi Connected");
   } else {
     int soilRaw = analogRead(PIN_SOIL_ADC);
     bool soilFault = (soilRaw < 200 || soilRaw > 4000);
@@ -224,22 +251,22 @@ void loop() {
     if (!waterOk) {
       sysStatus = "儲水箱缺水鎖死";
       digitalWrite(PIN_PUMP_RELAY, LOW);
-      drawRoundScreen("( X _ X )", "No Water!", GC9A01A_RED, infoStr);
+      drawRoundScreen("( X _ X )", "缺水警報", GC9A01A_RED, infoStr);
     } else if (soilFault) {
       sysStatus = "土壤感測異常";
       digitalWrite(PIN_PUMP_RELAY, LOW);
-      drawRoundScreen("( ? _ ? )", "Sensor Err", GC9A01A_ORANGE, infoStr);
+      drawRoundScreen("( ? _ ? )", "感測異常", GC9A01A_ORANGE, infoStr);
     } else if (temp > TEMP_GUARD_C) {
       sysStatus = "高溫避險暫緩";
-      drawRoundScreen("( ;' 0 ')", "Too Hot!", GC9A01A_ORANGE, infoStr);
+      drawRoundScreen("( ;' 0 ')", "環境偏熱", GC9A01A_ORANGE, infoStr);
     } else if (soil < soilAutoThreshold && (now - lastAutoWaterTime > AUTO_WATER_COOLDOWN_MS)) {
       sysStatus = "自動滴灌補水";
-      drawRoundScreen("( > _ < )", "Thirsty!", GC9A01A_BLUE, infoStr);
+      drawRoundScreen("( > _ < )", "土壤偏乾", GC9A01A_BLUE, infoStr);
       runPumpAndLed3Seconds();
       lastAutoWaterTime = millis();
       autoWaterTriggeredThisLoop = true;
     } else {
-      drawRoundScreen("( ^ v ^ )", "Happy", GC9A01A_GREEN, infoStr);
+      drawRoundScreen("( ^ v ^ )", "狀態良好", GC9A01A_GREEN, infoStr);
     }
 
     if (soilFault) doc["soil_moisture"] = nullptr;
@@ -301,7 +328,7 @@ void loop() {
           // 工程模式模擬乾燥：即時觸發自動澆水 (依網頁設定之秒數)
           if (simSoil >= 0 && simSoil < soilAutoThreshold && waterOk && (millis() - lastAutoWaterTime > AUTO_WATER_COOLDOWN_MS)) {
             Serial.printf("🧪 [模擬自動澆水] 模擬土壤 %d%% < %.0f%% -> 立即啟動 %lu 秒!\n", simSoil, soilAutoThreshold, pumpDurationMs / 1000UL);
-            drawRoundScreen("( > _ < )", "Thirsty!", GC9A01A_BLUE, "Sim Soil:" + String(simSoil) + "%");
+            drawRoundScreen("( > _ < )", "土壤偏乾", GC9A01A_BLUE, "Sim Soil:" + String(simSoil) + "%");
             runPumpAndLed3Seconds();
             lastAutoWaterTime = millis();
 
@@ -320,18 +347,18 @@ void loop() {
           }
 
           if (strcmp(screenMode, "happy") == 0) {
-            drawRoundScreen("( ^ v ^ )", "Happy", GC9A01A_GREEN, "Dev Test Mode");
+            drawRoundScreen("( ^ v ^ )", "狀態良好", GC9A01A_GREEN, "Dev Test Mode");
           } else if (strcmp(screenMode, "thirsty") == 0) {
-            drawRoundScreen("( > _ < )", "Thirsty!", GC9A01A_BLUE, "Dev Test Mode");
+            drawRoundScreen("( > _ < )", "土壤偏乾", GC9A01A_BLUE, "Dev Test Mode");
           } else if (strcmp(screenMode, "hot") == 0) {
-            drawRoundScreen("( ;' 0 ')", "Too Hot!", GC9A01A_ORANGE, "Dev Test Mode");
+            drawRoundScreen("( ;' 0 ')", "環境偏熱", GC9A01A_ORANGE, "Dev Test Mode");
           } else if (strcmp(screenMode, "nowater") == 0) {
-            drawRoundScreen("( X _ X )", "No Water!", GC9A01A_RED, "Dev Test Mode");
+            drawRoundScreen("( X _ X )", "缺水警報", GC9A01A_RED, "Dev Test Mode");
           }
 
           if (testLed) {
             Serial.println("💡 [亮燈測試] 收到儀表板亮燈指令！GPIO 2 恆亮 2.5 秒");
-            drawRoundScreen("( * v * )", "LED TEST!", GC9A01A_YELLOW, "Signal Received!");
+            drawRoundScreen("( * v * )", "亮燈測試", GC9A01A_YELLOW, "Signal Received!");
             digitalWrite(PIN_STATUS_LED, HIGH);
             delay(2500);
             digitalWrite(PIN_STATUS_LED, LOW);
