@@ -67,6 +67,7 @@ bool isFirstBootSync = true;
 bool lastForceWaterOk = false;
 bool lastVirtualWaterOk = true;
 bool autoWaterTriggeredThisLoop = false;
+bool isSleepMode = false;
 int lastSimSoil = -1;
 String lastFaceDrawn = "";
 String lastLabelDrawn = "";
@@ -248,7 +249,11 @@ void loop() {
       : ("Soil:" + String((int)soil) + "% Temp:" + String(temp, 1) + "C");
     autoWaterTriggeredThisLoop = false;
 
-    if (!waterOk) {
+    if (isSleepMode) {
+      sysStatus = "休眠待機中";
+      digitalWrite(PIN_PUMP_RELAY, LOW);
+      digitalWrite(PIN_STATUS_LED, LOW);
+    } else if (!waterOk) {
       sysStatus = "儲水箱缺水鎖死";
       digitalWrite(PIN_PUMP_RELAY, LOW);
       drawRoundScreen("( X _ X )", "缺水警報", GC9A01A_RED, infoStr);
@@ -322,8 +327,30 @@ void loop() {
           if (USE_VIRTUAL_WATER_LEVEL && resDoc.containsKey("water_ok")) {
             lastVirtualWaterOk = resDoc["water_ok"] | true;
           }
+          bool nextSleepMode = resDoc["sleep_mode"] | false;
+          if (nextSleepMode != isSleepMode) {
+            isSleepMode = nextSleepMode;
+            if (isSleepMode) {
+              Serial.println("🌙 [休眠模式] 關閉螢幕背光與馬達，進入待機...");
+              digitalWrite(PIN_PUMP_RELAY, LOW);
+              digitalWrite(PIN_STATUS_LED, LOW);
+              digitalWrite(17, LOW); // 關閉 D17 背光電源
+              tft.fillScreen(GC9A01A_BLACK);
+            } else {
+              Serial.println("☀️ [喚醒] 重新開啟螢幕背光並恢復運作");
+              digitalWrite(17, HIGH);
+              lastFaceDrawn = "";
+              lastLabelDrawn = "";
+            }
+          }
           if (forceWaterOk) waterOk = true;
           else if (USE_VIRTUAL_WATER_LEVEL) waterOk = lastVirtualWaterOk;
+
+          // 休眠模式下忽略自動澆水、螢幕表情測試與手動馬達指令
+          if (isSleepMode) {
+            http.end();
+            return;
+          }
 
           // 工程模式模擬乾燥：即時觸發自動澆水 (依網頁設定之秒數)
           if (simSoil >= 0 && simSoil < soilAutoThreshold && waterOk && (millis() - lastAutoWaterTime > AUTO_WATER_COOLDOWN_MS)) {

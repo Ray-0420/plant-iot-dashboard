@@ -328,6 +328,17 @@
             <span class="w-5 h-5 rounded-full bg-white shadow-sm"></span>
           </button>
         </div>
+
+        <!-- 4. 遠端休眠 / 喚醒 -->
+        <div class="flex items-center justify-between pt-2 border-t border-[#EAECEF]">
+          <div>
+            <div class="text-[13px] font-medium text-[#374151]">裝置電源（遠端休眠）</div>
+            <div id="sleepSubLabel" class="text-[12px] text-[#6B7280]">目前運作中 · 開啟後關閉螢幕並暫停澆水</div>
+          </div>
+          <button id="sleepToggleBtn" onclick="toggleSleepMode()" class="w-11 h-6 rounded-full bg-[#D1D5DB] p-0.5 transition-colors flex items-center justify-start">
+            <span class="w-5 h-5 rounded-full bg-white shadow-sm"></span>
+          </button>
+        </div>
       </div>
     </section>
 
@@ -614,6 +625,7 @@
       if (currentStatus.pump_flow_ml_per_sec) {
         highlightTankFlowButtons(Number(currentStatus.pump_flow_ml_per_sec));
       }
+      renderSleepToggle(Boolean(currentStatus.sleep_mode));
     }
 
     function updateHeroCard(s) {
@@ -625,6 +637,9 @@
       if (!s.online) {
         face.textContent = "( - _ - )";
         desc.textContent = "裝置休眠中，等待喚醒";
+      } else if (s.sleep_mode) {
+        face.textContent = "( - _ - )";
+        desc.textContent = "已進入遠端休眠（螢幕關閉）";
       } else if (s.water_ok === false) {
         face.textContent = "( X _ X )";
         desc.textContent = "水箱缺水，請補充水源";
@@ -656,6 +671,16 @@
       const remMl = Math.max(0, Math.min(capMl, Number(s.tank_remaining_ml ?? capMl)));
       const pct = s.tank_percent !== undefined ? Math.max(0, Math.min(100, Math.round(Number(s.tank_percent)))) : Math.round((remMl / capMl) * 100);
       const fillHeight = Math.max(6, pct);
+
+      if (s.sleep_mode) {
+        btn.disabled = true;
+        btn.className = "w-full h-[44px] rounded-[12px] bg-[#EAECEF] text-[#6B7280] font-semibold text-[14px] cursor-not-allowed flex items-center justify-center gap-2";
+        btnText.textContent = "裝置休眠中";
+        btnIcon.setAttribute("data-lucide", "moon");
+        btnIcon.classList.remove("animate-spin");
+        lucide.createIcons();
+        return;
+      }
 
       if (s.water_ok === false) {
         tankBox.className = "col-span-5 rounded-[12px] bg-[#FEF3C7] border border-[#FDE68A] p-3 flex flex-col justify-between transition-colors";
@@ -691,6 +716,16 @@
         btn.className = "w-full h-[44px] rounded-[12px] bg-[#EAECEF] text-[#6B7280] font-semibold text-[14px] cursor-not-allowed flex items-center justify-center gap-2";
         btnText.textContent = "裝置離線";
         btnIcon.setAttribute("data-lucide", "wifi-off");
+        btnIcon.classList.remove("animate-spin");
+        lucide.createIcons();
+        return;
+      }
+
+      if (s.sleep_mode) {
+        btn.disabled = true;
+        btn.className = "w-full h-[44px] rounded-[12px] bg-[#EAECEF] text-[#6B7280] font-semibold text-[14px] cursor-not-allowed flex items-center justify-center gap-2";
+        btnText.textContent = "裝置休眠中";
+        btnIcon.setAttribute("data-lucide", "moon");
         btnIcon.classList.remove("animate-spin");
         lucide.createIcons();
         return;
@@ -992,6 +1027,37 @@
       btn.className = userSettings.notifyEnabled
         ? "w-11 h-6 rounded-full bg-[#15803D] p-0.5 transition-colors flex items-center justify-end"
         : "w-11 h-6 rounded-full bg-[#D1D5DB] p-0.5 transition-colors flex items-center justify-start";
+    }
+
+    function renderSleepToggle(enabled) {
+      const btn = document.getElementById("sleepToggleBtn");
+      const label = document.getElementById("sleepSubLabel");
+      if (!btn || !label) return;
+      btn.className = enabled
+        ? "w-11 h-6 rounded-full bg-[#111827] p-0.5 transition-colors flex items-center justify-end"
+        : "w-11 h-6 rounded-full bg-[#D1D5DB] p-0.5 transition-colors flex items-center justify-start";
+      label.textContent = enabled
+        ? "目前休眠中 · 點擊右側喚醒裝置"
+        : "目前運作中 · 開啟後關閉螢幕並暫停澆水";
+    }
+
+    async function toggleSleepMode() {
+      const next = !Boolean(currentStatus.sleep_mode);
+      renderSleepToggle(next);
+      try {
+        const res = await fetch(`${API_BASE}/api/sleep`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: next })
+        });
+        if (!res.ok) throw new Error(res.status);
+        const data = await res.json();
+        showToast(data.sleep_mode ? "已進入休眠模式（關閉螢幕）" : "已喚醒裝置");
+        handleStatusUpdate({ ...currentStatus, sleep_mode: data.sleep_mode });
+      } catch (_) {
+        showToast("切換休眠失敗");
+        renderSleepToggle(Boolean(currentStatus.sleep_mode));
+      }
     }
 
     // ==================== AI 顧問 ====================

@@ -105,6 +105,9 @@ async function ensureTables(db) {
   try {
     await db.prepare("ALTER TABLE status ADD COLUMN water_low_threshold_ml INTEGER DEFAULT 50").run();
   } catch (_) {}
+  try {
+    await db.prepare("ALTER TABLE status ADD COLUMN sleep_mode INTEGER DEFAULT 0").run();
+  } catch (_) {}
 }
 
 // 發送 LINE Reply 訊息
@@ -359,6 +362,7 @@ export default {
         force_pump: Boolean(row.force_pump),
         test_led: Boolean(row.test_led),
         force_water_ok: Boolean(row.force_water_ok),
+        sleep_mode: Boolean(row.sleep_mode),
         pump_duration: Number(row.pump_duration) || 3,
         auto_threshold: Number(row.auto_threshold) || 35,
       });
@@ -496,6 +500,16 @@ export default {
       });
     }
 
+    // 3.98 POST /api/sleep (遠端休眠 / 喚醒：關閉螢幕背光並暫停自動澆水)
+    if (path === "/api/sleep" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const enabled = body.enabled ? 1 : 0;
+      await env.DB.prepare(
+        "UPDATE status SET sleep_mode = ?, force_pump = 0, system_status = ? WHERE id = 1"
+      ).bind(enabled, enabled ? "休眠待機中" : "正常運作中").run();
+      return jsonResponse({ status: "ok", sleep_mode: Boolean(enabled) });
+    }
+
     // 重置資料庫為未連線空狀態
     if (path === "/api/reset" && request.method === "POST") {
       await env.DB.batch([
@@ -520,8 +534,9 @@ export default {
       const ledDone = body.led_done === true;
       const isBoot = body.boot === true;
 
-      const current = await env.DB.prepare("SELECT force_pump, test_led, last_water_alert, last_ack, screen_mode, force_water_ok, sim_soil, pump_duration, auto_threshold, tank_capacity_ml, tank_remaining_ml, pump_flow_ml_per_sec, water_low_threshold_ml FROM status WHERE id = 1").first();
-      const nextForcePump = pumpDone ? 0 : current.force_pump;
+      const current = await env.DB.prepare("SELECT force_pump, test_led, last_water_alert, last_ack, screen_mode, force_water_ok, sim_soil, pump_duration, auto_threshold, tank_capacity_ml, tank_remaining_ml, pump_flow_ml_per_sec, water_low_threshold_ml, sleep_mode FROM status WHERE id = 1").first();
+      const nextForcePump = (pumpDone || current.sleep_mode) ? 0 : current.force_pump;
+      const sleepMode = Boolean(current.sleep_mode);
       const nextTestLed = ledDone ? 0 : current.test_led;
       const screenMode = isBoot ? "auto" : (current.screen_mode || "auto");
       const pumpDuration = Number(current.pump_duration) || 3;
@@ -596,11 +611,13 @@ export default {
       const light = body.light_level || "正常日照";
       const isVirtualWater = body.water_mode === "virtual";
       const waterOk = overrideWaterOk ? 1 : (isVirtualWater ? (virtualWaterOk ? 1 : 0) : (body.water_ok === false ? 0 : 1));
-      const sysStatus = overrideWaterOk
-        ? "正常運作中 (測試有水)"
-        : (!waterOk
-          ? "儲水箱缺水鎖死"
-          : (body.system_status || (temp !== null && temp > 32 ? "高溫避險暫緩" : "正常運作中")));
+      const sysStatus = sleepMode
+        ? "休眠待機中"
+        : (overrideWaterOk
+          ? "正常運作中 (測試有水)"
+          : (!waterOk
+            ? "儲水箱缺水鎖死"
+            : (body.system_status || (temp !== null && temp > 32 ? "高溫避險暫緩" : "正常運作中"))));
 
       // 若水箱缺水且距離上次推播超過 2 小時 (7200 秒)，主動發送 LINE 警報
       let nextAlertTs = current.last_water_alert || 0;
@@ -643,6 +660,7 @@ export default {
         tank_remaining_ml: Math.round(nextTankRemMl),
         tank_percent: tankPercent,
         screen_mode: screenMode,
+        sleep_mode: sleepMode,
         water_ok: Boolean(waterOk),
       });
     }
@@ -689,6 +707,16 @@ export default {
                 { type: "text", text: `💧 已收到澆水指令！已排程 ESP32 進行 ${dur} 秒定量滴灌。` },
               ]);
             }
+          } else if (["休眠", "關機", "待機", "sleep"].includes(text.toLowerCase())) {
+            await env.DB.prepare("UPDATE status SET sleep_mode = 1, force_pump = 0, system_status = '休眠待機中' WHERE id = 1").run();
+            await replyLine(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, [
+              { type: "text", text: "🌙 已切換為「休眠待機」模式：螢幕關閉、暫停自動澆水。\n傳送「喚醒」即可恢復運作。" },
+            ]);
+          } else if (["喚醒", "開機", "恢復", "wake"].includes(text.toLowerCase())) {
+            await env.DB.prepare("UPDATE status SET sleep_mode = 0, system_status = '正常運作中' WHERE id = 1").run();
+            await replyLine(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, [
+              { type: "text", text: "☀️ 已喚醒裝置！螢幕與自動灌溉功能即將恢復。" },
+            ]);
           } else if (["AI顧問", "AI 顧問", "顧問", "ai"].includes(text)) {
             await replyLine(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, [buildAiPromptMessage()]);
           } else if (["說明", "幫助", "help", "功能"].includes(text.toLowerCase())) {
